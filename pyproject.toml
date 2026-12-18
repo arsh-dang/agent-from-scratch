@@ -3,6 +3,8 @@ name = "agent"
 version = "0.1.0"
 description = "Minimal tool-calling agent using the Anthropic SDK directly"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = []
 
