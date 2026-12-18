@@ -10,7 +10,8 @@ Tools done: `read_file`, `list_dir` (`src/agent/tools/`). Next: run_python, retr
 ## Rules
 - Follow SPEC.md. If code and spec disagree, ask which is right, then fix one.
 - No agent frameworks (ADR 0001). API-key billing only (ADR 0004).
-- Model default `claude-sonnet-5-5`. Never set `temperature`, `top_p` or `top_k`. They return 400.
+- Model default `claude-sonnet-5-5`. Request rules in SPEC section 5: no `temperature`/`top_p`/`top_k`, no `thinking: disabled`, no forced `tool_choice`. All return 400.
+- Default is `thinking: {"type": "between_tools"}` at `medium` effort. Do not send other fields with `between_tools`.
 - Append assistant `response.content` to messages unchanged.
 - Every `tool_use` gets one `tool_result`, even on error or timeout.
 - Tools never raise out of the loop. Return `is_error` results.
@@ -20,6 +21,8 @@ Tools done: `read_file`, `list_dir` (`src/agent/tools/`). Next: run_python, retr
 - Prices live only in `config.pricing`. Never copy price numbers into docs or code elsewhere.
 - Every run writes exactly one `run_end`, whatever the status.
 - Tests use a fake client and `tests/fake_mcp_server.py`. No network, no API key.
+- Real API calls cost money. Ask the user before every paid run. Tests use fakes.
+- Commit per feature. Ask before each push to origin.
 - After finishing a feature, run spec-reviewer, security-reviewer and architecture-reviewer before committing.
 
 ## Layout (planned)
