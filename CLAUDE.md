@@ -5,7 +5,7 @@ Minimal tool-calling agent in Python. Anthropic SDK direct, no framework.
 Read first: `docs/SPEC.md`, `docs/ARCHITECTURE.md`, `docs/adr/`.
 
 ## Status
-Spec phase. No code yet. Do not write code until asked.
+Tools done: `read_file`, `list_dir` (`src/agent/tools/`). Next: run_python, retry layer, loop, MCP client, logging, evals. Write failing tests first, show them fail, then implement.
 
 ## Rules
 - Follow SPEC.md. If code and spec disagree, ask which is right, then fix one.
@@ -20,6 +20,7 @@ Spec phase. No code yet. Do not write code until asked.
 - Prices live only in `config.pricing`. Never copy price numbers into docs or code elsewhere.
 - Every run writes exactly one `run_end`, whatever the status.
 - Tests use a fake client and `tests/fake_mcp_server.py`. No network, no API key.
+- After finishing a feature, run spec-reviewer, security-reviewer and architecture-reviewer before committing.
 
 ## Layout (planned)
 - `src/agent/` loop, config, llm, tools, mcp_client, runlog
@@ -27,9 +28,12 @@ Spec phase. No code yet. Do not write code until asked.
 - `tests/` fake-client tests, fake_mcp_server.py
 - `docs/` SPEC, ARCHITECTURE, adr/
 
+## Commands
+- All checks: `uv run ruff format --check . && uv run ruff check . && uv run mypy && uv run pytest -q`
+- Format and fix: `uv run ruff format . && uv run ruff check --fix .`
+- Setup: `uv sync`
+
 ## Commands (planned)
-- `uv run pytest -q`
-- `uv run ruff format . && uv run ruff check --fix .`
 - `uv run python -m agent "task" --workspace ./ws`
 - `uv run python evals/run_evals.py`
 

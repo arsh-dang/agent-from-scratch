@@ -50,6 +50,7 @@ Fields:
 - `python_timeout_s`: 10.
 - `max_tokens`: 4096 output cap per API call.
 - `max_result_chars`: 20000. Larger tool results are truncated.
+- `max_read_bytes`: 5000000. `read_file` rejects larger files.
 - `mcp_command`: command and args that start mcp-github-tools. Empty means MCP disabled.
 - `mcp_env`: names of environment variables forwarded to the MCP server (for example a GitHub token). Nothing else is forwarded.
 - `mcp_allowlist`: MCP tool names the model may use. Empty means no MCP tools.
@@ -98,8 +99,8 @@ Rules:
 
 All tools expose a JSON schema. All failures become `is_error` results, never exceptions out of the loop. The registry applies timeout, truncation and logging uniformly.
 
-- `read_file(path)`: read a UTF-8 text file in the workspace. Only regular files are accepted (checked with `stat` before opening, so FIFOs and devices are rejected). Binary content is rejected. Truncated to `max_result_chars`.
-- `list_dir(path=".")`: entries with type and size, directories with a trailing slash, capped at 500 entries with a note when capped.
+- `read_file(path)`: read a UTF-8 text file in the workspace. Only regular files are accepted: open with `O_NONBLOCK` and `O_NOFOLLOW`, then check `fstat` on the open handle, so FIFOs and devices are rejected without hanging. Binary content (NUL bytes or invalid UTF-8) is rejected. Files over `max_read_bytes` (default 5,000,000) are rejected before reading. Output is truncated to `max_result_chars`.
+- `list_dir(path=".")`: entries with type and size, directories with a trailing slash, capped at 500 entries with a note when capped. At most 10,000 entries are scanned, with a "partial" note beyond that. Control characters in names are escaped so each entry stays on one line.
 - `run_python(code)`: run code under the rules in ADR 0003. Returns stdout, stderr and exit code, truncated.
 - MCP tools: see below.
 
