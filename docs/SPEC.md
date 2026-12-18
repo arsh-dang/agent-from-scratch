@@ -219,7 +219,7 @@ Evals:
 
 ## 11. Open items
 
-- mcp-github-tools (checked 2026-12-18, `~/Documents/FastMCP`): launch with `uv run --directory <path to FastMCP> python -m my_mcp.server`, stdio. It exposes two tools, `repo_stats` and `latest_issues`, both read-only GET calls to GitHub. Allowlist: those two names. It optionally reads `GITHUB_TOKEN`, so `mcp_env = ["GITHUB_TOKEN"]`. It does not set `readOnlyHint` on either tool today. Either add `annotations={"readOnlyHint": True}` to its `mcp.tool(...)` calls, or set `mcp_require_readonly_hint` to false for it. Decision pending.
+- mcp-github-tools (checked 2026-12-18, `~/Documents/FastMCP`): launch with `uv run --directory <path to FastMCP> python -m my_mcp.server`, stdio. It exposes two tools, `repo_stats` and `latest_issues`, both read-only GET calls to GitHub. Allowlist: those two names. It optionally reads `GITHUB_TOKEN`, so `mcp_env = ["GITHUB_TOKEN"]`. It sets `readOnlyHint` and `openWorldHint` on both tools as of mcp-github-tools commit `25c6471`, so `mcp_require_readonly_hint` stays on.
 - That server returns failures as `{"error": {...}}` inside a normal result, not as MCP errors. The agent passes it through as text. It does not count it as `is_error`.
 - Prompt caching is off in v1. Revisit if eval cost is high.
 - Whether `run_python` should get a `RLIMIT_NPROC` value that is safe on both macOS and Linux. Settle during implementation with a test.
