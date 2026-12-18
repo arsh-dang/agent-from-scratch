@@ -16,7 +16,7 @@ The question came up whether the agent could run on a Claude subscription instea
 ## Consequences
 
 - Real token counts and cost in every log line and eval report.
-- You pay per token. At Sonnet 5.5 rates (see `config.pricing`) a 10-task eval is cheap, but not free.
+- You pay per token. At Sonnet 5.5 rates (see `agent/pricing.py`) a 10-task eval is cheap, but not free.
 - Needs an API key, handled as in SPEC section 4.
 
 ## Alternatives considered

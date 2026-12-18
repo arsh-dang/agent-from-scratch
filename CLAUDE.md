@@ -18,7 +18,7 @@ Tools done: `read_file`, `list_dir` (`src/agent/tools/`). Next: run_python, retr
 - File tools resolve real paths, stay inside the workspace, read regular files only.
 - `run_python` is a guard, not a security boundary (ADR 0003). Do not describe it as a jail.
 - MCP tools: read-only allowlist plus `readOnlyHint` (ADR 0002). Never forward `ANTHROPIC_API_KEY` to subprocesses or the MCP server.
-- Prices live only in `config.pricing`. Never copy price numbers into docs or code elsewhere.
+- Prices live only in `agent/pricing.py`. Never copy price numbers into docs or code elsewhere.
 - Every run writes exactly one `run_end`, whatever the status.
 - Tests use a fake client and `tests/fake_mcp_server.py`. No network, no API key.
 - Real API calls cost money. Ask the user before every paid run. Tests use fakes.

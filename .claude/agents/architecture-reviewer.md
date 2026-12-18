@@ -12,7 +12,7 @@ Invariants to check:
 3. Tools return `ToolResult`. Failures are `is_error` results and never exceptions out of a tool.
 4. Every `tool_use` gets exactly one `tool_result`. Exactly one `run_end` on every path.
 5. Assistant `content` is appended to messages unchanged. No `temperature`, `top_p` or `top_k`.
-6. File tools resolve paths only through `tools/sandbox`. Prices live only in config. MCP calls go through `mcp_client` and the registry.
+6. File tools resolve paths only through `tools/sandbox`. Prices live only in `pricing.py`. MCP calls go through `mcp_client` and the registry.
 7. Dependencies point inward: tools do not import the loop, config does not import tools.
 
 One finding per line: `path:line: <invariant number>: violation. fix.`

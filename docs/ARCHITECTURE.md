@@ -46,7 +46,8 @@ Outside the diagram, two things apply on every path:
 
 ## Components
 
-- `config`: dataclass from defaults, env, CLI. Holds limits, model and the pricing table (the only place prices live).
+- `config`: frozen dataclass from defaults, env, CLI. Holds limits, model, effort and thinking mode. The API key is not part of it.
+- `pricing`: the price table and `cost_usd`. The only place price numbers live.
 - `loop`: the state machine above. Owns `messages`, the step counter and the budget checks. Knows nothing about how tools work.
 - `llm`: thin wrapper over `AsyncAnthropic` with `max_retries=0`. Adds the retry and backoff layer and logs each attempt. It is the one seam to the API (ADR 0004).
 - `tools/registry`: maps tool name to schema, handler and source. Validates args, applies timeout and truncation, and returns a result or an `is_error` result.

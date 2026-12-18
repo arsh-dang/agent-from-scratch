@@ -41,7 +41,7 @@ A single `Config` dataclass. Precedence, lowest to highest: defaults, environmen
 Fields:
 
 - `model`: `claude-sonnet-5-5`.
-- `workspace`: folder the file tools may touch. Required. Created if missing.
+- `workspace`: folder the file tools may touch. Required. The CLI creates it if missing.
 - `max_steps`: 20.
 - `max_run_s`: 600. Wall-clock cap for the whole run.
 - `max_cost_usd`: 1.00. Run stops when logged cost reaches it.
@@ -49,8 +49,8 @@ Fields:
 - `tool_timeout_s`: 30.
 - `python_timeout_s`: 10.
 - `max_tokens`: 4096 output cap per API call.
-- `effort`: `medium` (one of `low`, `medium`, `high`). Sent as `output_config: {"effort": ...}`. The docs suggest `medium` for well-specified multistep tool use and `high` for harder tasks.
-- `thinking`: `between_tools` (default) or `adaptive`. `between_tools` turns off up-front thinking and is sent as `thinking: {"type": "between_tools"}` with no other field. It is accepted only at `low`, `medium` or `high` effort, so `xhigh` and `max` need `adaptive`. Config validation rejects the bad pairs before any request.
+- `effort`: `medium`. One of `low`, `medium`, `high`, `xhigh`, `max`. Sent as `output_config: {"effort": ...}`. The docs suggest `medium` for well-specified multistep tool use and `high` for harder tasks.
+- `thinking`: `auto` (default), `between_tools` or `adaptive`. `auto` sends `thinking: {"type": "between_tools"}` on `claude-sonnet-5-5` and leaves the field out on other models (adaptive default), because only Sonnet is confirmed to accept `between_tools`. `between_tools` takes no other field and works only at `low`, `medium` or `high` effort, so `xhigh` and `max` need `adaptive`. Config validation rejects the bad pairs before any request.
 - `max_result_chars`: 20000. Larger tool results are truncated.
 - `max_read_bytes`: 5000000. `read_file` rejects larger files.
 - `mcp_command`: command and args that start mcp-github-tools. Empty means MCP disabled.
@@ -58,7 +58,7 @@ Fields:
 - `mcp_allowlist`: MCP tool names the model may use. Empty means no MCP tools.
 - `mcp_require_readonly_hint`: default true. An allowlisted tool is exposed only if the server marks it `readOnlyHint: true`.
 - `log_dir`: `logs/`.
-- `pricing`: the only place prices live. Per-model table of USD per million tokens for input, output, 5 minute cache write and cache read, plus a `checked` date. Entry for `claude-sonnet-5-5` filled from the Anthropic pricing page when the file is written. Docs elsewhere refer to this table and never copy numbers.
+- Prices are not config. They live only in `src/agent/pricing.py`: per-model USD per million tokens for input, output, 5 minute cache write and cache read, a `checked` date, and an optional higher tier above a prompt-size threshold (Haiku 5.5 charges more above 100,000 prompt tokens). Prompt size is input plus cache-write plus cache-read tokens. Docs elsewhere refer to that file and never copy numbers. Listed models: `claude-sonnet-5-5` and `claude-haiku-5-5`.
 
 Secrets: the API key comes from `ANTHROPIC_API_KEY`. It is never logged, never written to a result file, and never passed to a subprocess or the MCP server.
 
@@ -156,7 +156,7 @@ One JSONL file per run: `logs/<run_id>.jsonl`.
 
 Console: one line per step, for example `step 3 | read_file | 1.2 KB | 1,840 in / 212 out | $0.0058`.
 
-Cost per call is each usage field times its price from `config.pricing`. A model with no pricing entry gets `cost_usd = null` and one warning. `max_cost_usd` is not enforceable then, and the run says so in the log.
+Cost per call is each usage field times its price from `agent/pricing.py`. A model with no pricing entry gets `cost_usd = null` and one warning. `max_cost_usd` is not enforceable then, and the run says so in the log.
 
 ## 9. Eval script
 
