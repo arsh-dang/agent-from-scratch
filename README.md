@@ -1,6 +1,124 @@
 # agent-from-scratch
 
-Minimal tool-calling agent. See docs/SPEC.md.
+A minimal tool-calling AI agent in Python, built on the Anthropic SDK directly. No agent framework.
+
+The loop is small enough to read in one sitting: send messages, run the tools the model asks for, return the results, and repeat until the model answers or a limit is hit. Every step is logged with tokens and cost, and an eval script measures pass rate, steps, cost and latency.
+
+> **Status: work in progress.** The design is fully specified and the first modules are built. The agent loop, API client, `run_python`, MCP client, CLI and evals are not built yet, so you cannot run the agent today. See [Status](#status).
+
+## Why this exists
+
+Most agent tutorials hide the interesting parts inside a framework. This project writes them out by hand, spec first, so each decision is visible and tested:
+
+- **The loop** is plain Python over the Messages API, with a step limit, a run-time limit and a cost limit.
+- **Tools never raise.** A failure is a `tool_result` with `is_error: true`, so the model can recover.
+- **Real numbers.** Token counts and USD cost are logged for every API call, using a price table with a check date.
+- **Honest sandboxing.** The file tools cannot leave the workspace. `run_python` is a guard against mistakes, not a security boundary, and the docs say exactly what it does not stop.
+
+## Status
+
+Built and tested (72 tests):
+
+- `read_file` and `list_dir` with a workspace path guard: blocks `..`, absolute paths, symlinks pointing out, FIFOs, binary files and oversized files.
+- Configuration: defaults, then environment variables, then overrides, with strict validation.
+- Pricing: per-model cost math for Claude Sonnet 5.5 and Claude Haiku 5.5, including Haiku's higher tier above 100,000 prompt tokens.
+
+Planned, in this order:
+
+1. API client with retries and exponential backoff with jitter
+2. `run_python` in a restricted subprocess
+3. Tool registry, then the agent loop
+4. JSONL run logs with per-step cost
+5. MCP client for [mcp-github-tools](https://github.com/arsh-dang/mcp-github-tools) (read-only allowlist)
+6. CLI
+7. Eval script with 10 tasks
+
+The full requirements and 22 acceptance criteria are in [docs/SPEC.md](docs/SPEC.md).
+
+## Design in brief
+
+| Topic | Choice | Record |
+| --- | --- | --- |
+| Framework | None. Anthropic SDK called directly, SDK retries turned off so every attempt is logged | [ADR 0001](docs/adr/0001-no-framework.md) |
+| MCP | stdio subprocess, official `mcp` client, allowlisted tools that also carry `readOnlyHint` | [ADR 0002](docs/adr/0002-mcp-connection.md) |
+| Sandbox | Path guard for file tools, restricted subprocess for `run_python` | [ADR 0003](docs/adr/0003-sandboxing.md) |
+| Billing | Anthropic API key, per token. No subscription backend | [ADR 0004](docs/adr/0004-api-key-billing.md) |
+| Model | `claude-sonnet-5-5` by default, configurable | [SPEC](docs/SPEC.md) |
+
+The loop, with every stop path, is drawn in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Getting started
+
+You need Python 3.11 or newer and [uv](https://docs.astral.sh/uv/).
+
+```bash
+git clone https://github.com/arsh-dang/agent-from-scratch.git
+cd agent-from-scratch
+uv sync
+```
+
+Run all checks. They need no network and no API key:
+
+```bash
+uv run ruff format --check . && uv run ruff check . && uv run mypy && uv run pytest -q
+```
+
+## Planned usage
+
+This does not work yet. It is the target interface from the spec.
+
+```bash
+export ANTHROPIC_API_KEY=...        # never logged, never passed to subprocesses
+uv run python -m agent "Summarise the files in the workspace" --workspace ./ws
+uv run python evals/run_evals.py    # 10 tasks: pass rate, steps, cost, latency
+```
+
+Real API calls cost money. Set a spend limit in the Anthropic Console. Each run also stops at `max_cost_usd` (default $1.00).
+
+## Configuration
+
+Settings come from defaults, then `AGENT_*` environment variables, then command-line options. The ones you are most likely to change:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AGENT_WORKSPACE` | required | Folder the file tools may touch |
+| `AGENT_MODEL` | `claude-sonnet-5-5` | Model ID. Cost is logged only for models in `src/agent/pricing.py` |
+| `AGENT_MAX_STEPS` | 20 | API calls per run |
+| `AGENT_MAX_COST_USD` | 1.00 | Run stops when cost reaches this |
+| `AGENT_MAX_RUN_S` | 600 | Wall-clock cap for a run |
+| `AGENT_TOOL_TIMEOUT_S` | 30 | Per-tool timeout |
+| `AGENT_PYTHON_TIMEOUT_S` | 10 | `run_python` timeout |
+| `AGENT_EFFORT` | `medium` | `low`, `medium`, `high`, `xhigh` or `max` |
+| `AGENT_THINKING` | `auto` | `auto`, `between_tools` or `adaptive` |
+| `AGENT_MCP_COMMAND` | empty | Command that starts the MCP server. Empty disables MCP |
+| `AGENT_MCP_ALLOWLIST` | empty | MCP tool names the model may use |
+
+The complete list, with validation rules, is in [SPEC section 4](docs/SPEC.md).
+
+## Project layout
+
+```
+src/agent/
+  config.py        Config dataclass and loader
+  pricing.py       Price table and cost math (the only place prices live)
+  tools/
+    local.py       read_file, list_dir
+    sandbox.py     Workspace path guard
+    result.py      ToolResult and output truncation
+tests/             Fake-client tests, no network
+docs/              SPEC, ARCHITECTURE, adr/
+.claude/           Reviewer agents and settings for Claude Code
+```
+
+## Development
+
+The project is built with Claude Code, test first. For each feature, the failing tests are written and shown failing, then the code is written. Before every commit, three read-only reviewer agents in `.claude/agents/` check the diff against the spec, the security rules and the architecture. See [CLAUDE.md](CLAUDE.md) for the working rules.
+
+## Security notes
+
+- `run_python` does not block network access, and code inside it can read or write outside the workspace by absolute path. Run the agent in a throwaway account or container if the tasks are not trusted. Details: [ADR 0003](docs/adr/0003-sandboxing.md).
+- MCP tool descriptions and results are untrusted text. The read-only allowlist limits what an injected instruction could do.
+- To report a security issue, open a GitHub issue without exploit details, or contact the owner through their GitHub profile.
 
 ## License
 
