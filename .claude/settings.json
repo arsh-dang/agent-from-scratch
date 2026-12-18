@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "deny": ["Read(./.env)", "Read(./.env.*)", "Read(./secrets/**)"],
+    "ask": ["Bash(git push *)", "Bash(terraform apply *)"]
+  },
+  "hooks": {
+    "PostToolUse": [
+      { "matcher": "Edit|Write",
+        "hooks": [{ "type": "command", "command": "uv run ruff format --quiet . && uv run ruff check --fix --quiet ." }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "uv run pytest -q 1>&2 || exit 2" }] }
+    ]
+  }
+}

@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+
+# Secrets
+.env
+.env.*
+!.env.example
+secrets/
+
+# Agent runtime output
+logs/
+workspace/
+ws/
+evals/results/
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# OS
+.DS_Store

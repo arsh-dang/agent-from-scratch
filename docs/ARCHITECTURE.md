@@ -1,0 +1,75 @@
+# Architecture
+
+See `docs/SPEC.md` for requirements. This file shows how the pieces fit.
+
+## The loop
+
+```mermaid
+flowchart TD
+    A(["Start: task + config"]) --> B["Validate config, open log, start MCP, build tool list"]
+    B --> B1{"Setup ok?"}
+    B1 -- no --> XE(["Stop: error, reason set"])
+    B1 -- yes --> C["messages = user task"]
+    C --> D{"Over time, cost or step limit?"}
+    D -- "time or cost" --> XB(["Stop: budget"])
+    D -- steps --> XS(["Stop: max_steps"])
+    D -- no --> E["step += 1, call API via retry layer"]
+    E --> E1["Log one api_call per attempt"]
+    E1 --> F{"API call ok?"}
+    F -- "no: retries spent or non-retryable" --> XE
+    F -- yes --> G["Append response.content to messages unchanged"]
+    G --> H{"stop_reason"}
+    H -- end_turn --> X3(["Stop: done, return text answer"])
+    H -- max_tokens --> X4(["Stop: truncated"])
+    H -- refusal --> X5(["Stop: refused"])
+    H -- pause_turn --> D
+    H -- "other, or tool_use with no blocks" --> XE
+    H -- tool_use --> I["Next tool_use block, in order"]
+    I --> J{"Known, allowed, args valid?"}
+    J -- no --> K["is_error result"]
+    J -- yes --> L["Run with timeout"]
+    L --> M{"Finished in time?"}
+    M -- no --> K
+    M -- yes --> N["Truncate result"]
+    K --> O["Log tool_call"]
+    N --> O
+    O --> P{"More blocks?"}
+    P -- yes --> I
+    P -- no --> Q["Append one user message with all tool_results"]
+    Q --> D
+```
+
+Outside the diagram, two things apply on every path:
+
+- Ctrl-C at any point leads to status `interrupted`. An uncaught exception leads to status `error`, reason `internal_error`.
+- A `finally` block closes MCP, kills child processes, deletes temp files and writes exactly one `run_end`.
+
+## Components
+
+- `config`: dataclass from defaults, env, CLI. Holds limits, model and the pricing table (the only place prices live).
+- `loop`: the state machine above. Owns `messages`, the step counter and the budget checks. Knows nothing about how tools work.
+- `llm`: thin wrapper over `AsyncAnthropic` with `max_retries=0`. Adds the retry and backoff layer and logs each attempt. It is the one seam to the API (ADR 0004).
+- `tools/registry`: maps tool name to schema, handler and source. Validates args, applies timeout and truncation, and returns a result or an `is_error` result.
+- `tools/local`: `read_file`, `list_dir`, `run_python`.
+- `tools/sandbox`: path guard and the restricted subprocess runner (ADR 0003).
+- `mcp_client`: starts mcp-github-tools over stdio, lists tools, filters by allowlist and read-only hint, converts schemas, forwards calls, tracks availability.
+- `runlog`: JSONL writer and console line printer. Computes cost from usage and the pricing table.
+- `evals/run_evals.py`: temp workspace per task, runs the loop, applies checks, aggregates metrics.
+- `tests/fake_mcp_server.py`: small MCP server used by tests and the MCP eval task.
+
+## Data flow for one tool call
+
+1. The model returns a `tool_use` block with `id`, `name`, `input`.
+2. The registry looks up `name`, rejects unknown or non-allowlisted names, and validates `input` against the schema.
+3. The handler runs under `asyncio.wait_for`. Local blocking work uses `asyncio.to_thread` only for operations that cannot block forever (file tools check for regular files first). `run_python` and MCP use async subprocess and async calls.
+4. The result string is truncated, wrapped as `tool_result` with the same `id`, and logged.
+
+## Dependencies
+
+- `anthropic`, `mcp`, `pyyaml`. Dev: `pytest`, `ruff`. Everything else is standard library.
+
+## Failure containment
+
+- Tool failures stay inside `tool_result`. The loop stops only on a limit, an API failure, truncation, refusal, setup failure, interrupt or internal error.
+- An MCP crash or timeout disables MCP tools only. The run continues.
+- `run_python` runs in its own session so a timeout kills the process group. Processes that leave the group are a known gap.
