@@ -57,7 +57,7 @@ Outside the diagram, two things apply on every path:
 - `tools/python_runner`: `run_python`, the restricted-subprocess runner. `tools/_launcher.py` is the child-side script that sets resource limits and runs the code.
 - `tools/sandbox`: the workspace path guard (ADR 0003).
 - `mcp_client`: starts mcp-github-tools over stdio, lists tools, filters by allowlist and read-only hint, converts schemas, forwards calls, tracks availability.
-- `runlog`: JSONL writer and console line printer. Computes cost from usage and the pricing table.
+- `runlog`: JSONL writer and console line printer. Computes cost from usage and `pricing`, keeps run totals, and guarantees one `run_end`. Never raises.
 - `evals/run_evals.py`: temp workspace per task, runs the loop, applies checks, aggregates metrics.
 - `tests/fake_mcp_server.py`: small MCP server used by tests and the MCP eval task.
 

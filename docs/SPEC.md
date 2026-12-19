@@ -151,14 +151,17 @@ Run level:
 
 ## 8. Logging and cost
 
-One JSONL file per run: `logs/<run_id>.jsonl`.
+One JSONL file per run: `logs/<run_id>.jsonl`, where `run_id` is a UTC timestamp plus 6 random hex digits, for example `20261219T101500Z-ab12cd`. The `run_id` must match `[0-9A-Za-z_-]{1,64}`, otherwise the log raises `ValueError` at construction. The log directory is created with mode 0700 and the file with mode 0600 (it holds the task and tool arguments), opened with `O_EXCL | O_NOFOLLOW` so an existing file or symlink is never reused or followed. Lines are written as ASCII-escaped JSON, so lone surrogates cannot break the write and U+2028 or U+0085 in model-controlled text cannot split a record. Every record has `type`, `ts` (UTC ISO 8601) and `run_id`.
 
-- `run_start`: run_id, model, config with secrets removed, task.
-- `api_call`: step, attempt, latency_ms, stop_reason, usage (`input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`), cost_usd, error if any.
+- `run_start`: run_id, model, config with secrets removed, task (cut to 10,000 characters). The config dump has no API key (it is not a config field), and `mcp_command` is logged as the program name only, because its arguments may carry a token.
+- `api_call`: step, attempt, latency_ms, HTTP status, stop_reason, usage (`input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`), cost_usd, error class name, delay_s before the next attempt. A failed attempt has `usage: null`, `stop_reason: null` and `cost_usd: 0`.
 - `tool_call`: step, tool, source (`local`, `mcp`, or `unknown` when the model named a tool that does not exist), args truncated to 500 chars, result_chars, is_error, duration_ms.
-- `run_end`: status, reason, steps, usage totals, cost_usd, duration_s.
+- `warning`: a message, for example that the model has no price entry (checked at `run_start`, so a run that fails before any successful call still records it, and the text says `max_cost_usd` cannot be enforced). Written once per run.
+- `run_end`: status, reason, steps, usage totals, cost_usd, duration_s. Written exactly once. Nothing is written after it, and a second `end` call returns the first summary.
 
-Console: one line per step, for example `step 3 | read_file | 1.2 KB | 1,840 in / 212 out | $0.0058`.
+Tool arguments are logged as JSON text cut to 500 characters, with `...` appended when cut. Logging never raises: if the file cannot be written, the log prints one `log write failed` warning on the console and the run continues without it. A write that fails halfway can leave one partial line, and no `run_end` reaches the file after that. The console warning is the only signal then.
+
+Console (stderr, so stdout stays free for the answer): one line per step, for example `step 3 | read_file | 1.2 KB | 1,840 in / 212 out | $0.0058`. A step with several tools lists them comma separated with the summed size, a failed tool is marked `(error)`, and a step with no tool is the final `answer`. A cost shows as `$?` when the model has no price. A failed API attempt prints `step N | api retry | <error> <status> | waiting S s`.
 
 Cost per call is each usage field times its price from `agent/pricing.py`. A model with no pricing entry gets `cost_usd = null` and one warning. `max_cost_usd` is not enforceable then, and the run says so in the log.
 

@@ -44,3 +44,8 @@ def test_every_entry_records_check_date() -> None:
     assert PRICING
     for entry in PRICING.values():
         assert len(entry.checked) == 10  # YYYY-MM-DD
+
+
+def test_usage_addition_sums_every_field() -> None:
+    total = Usage(1, 2, 3, 4) + Usage(10, 20, 30, 40)
+    assert total == Usage(11, 22, 33, 44)
