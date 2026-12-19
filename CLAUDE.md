@@ -5,7 +5,7 @@ Minimal tool-calling agent in Python. Anthropic SDK direct, no framework.
 Read first: `docs/SPEC.md`, `docs/ARCHITECTURE.md`, `docs/adr/`.
 
 ## Status
-Tools done: `read_file`, `list_dir` (`src/agent/tools/`). Next: run_python, retry layer, loop, MCP client, logging, evals. Write failing tests first, show them fail, then implement.
+Done: `read_file`, `list_dir`, `run_python`, config, pricing, API client with retries. Next: tool registry, loop, run log, MCP client, CLI, evals. Write failing tests first, show them fail, then implement.
 
 ## Rules
 - Follow SPEC.md. If code and spec disagree, ask which is right, then fix one.

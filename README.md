@@ -116,7 +116,7 @@ The project is built with Claude Code, test first. For each feature, the failing
 
 ## Security notes
 
-- `run_python` does not block network access, and code inside it can read or write outside the workspace by absolute path. Run the agent in a throwaway account or container if the tasks are not trusted. Details: [ADR 0003](docs/adr/0003-sandboxing.md).
+- `run_python` is not a security boundary. Code inside it can use the network, read or write outside the workspace by absolute path, and read the agent's own environment, including `ANTHROPIC_API_KEY`, through `ps` or `/proc`. Do not run it on a machine or account where that key matters without a container. Run the agent in a throwaway account or container if the tasks are not trusted. Details: [ADR 0003](docs/adr/0003-sandboxing.md).
 - MCP tool descriptions and results are untrusted text. The read-only allowlist limits what an injected instruction could do.
 - To report a security issue, open a GitHub issue without exploit details, or contact the owner through their GitHub profile.
 

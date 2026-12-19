@@ -51,8 +51,9 @@ Outside the diagram, two things apply on every path:
 - `loop`: the state machine above. Owns `messages`, the step counter and the budget checks. Knows nothing about how tools work.
 - `llm`: thin wrapper over `AsyncAnthropic` with `max_retries=0`. Adds the retry and backoff layer and logs each attempt. It is the one seam to the API (ADR 0004).
 - `tools/registry`: maps tool name to schema, handler and source. Validates args, applies timeout and truncation, and returns a result or an `is_error` result.
-- `tools/local`: `read_file`, `list_dir`, `run_python`.
-- `tools/sandbox`: path guard and the restricted subprocess runner (ADR 0003).
+- `tools/local`: `read_file`, `list_dir`.
+- `tools/python_runner`: `run_python`, the restricted-subprocess runner. `tools/_launcher.py` is the child-side script that sets resource limits and runs the code.
+- `tools/sandbox`: the workspace path guard (ADR 0003).
 - `mcp_client`: starts mcp-github-tools over stdio, lists tools, filters by allowlist and read-only hint, converts schemas, forwards calls, tracks availability.
 - `runlog`: JSONL writer and console line printer. Computes cost from usage and the pricing table.
 - `evals/run_evals.py`: temp workspace per task, runs the loop, applies checks, aggregates metrics.

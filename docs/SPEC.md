@@ -108,7 +108,7 @@ All tools expose a JSON schema. All failures become `is_error` results, never ex
 
 - `read_file(path)`: read a UTF-8 text file in the workspace. Only regular files are accepted: open with `O_NONBLOCK` and `O_NOFOLLOW`, then check `fstat` on the open handle, so FIFOs and devices are rejected without hanging. Binary content (NUL bytes or invalid UTF-8) is rejected. Files over `max_read_bytes` (default 5,000,000) are rejected before reading. Output is truncated to `max_result_chars`.
 - `list_dir(path=".")`: entries with type and size, directories with a trailing slash, capped at 500 entries with a note when capped. At most 10,000 entries are scanned, with a "partial" note beyond that. Control characters in names are escaped so each entry stays on one line.
-- `run_python(code)`: run code under the rules in ADR 0003. Returns stdout, stderr and exit code, truncated.
+- `run_python(code)`: run code under the rules in ADR 0003. Returns `exit code: N`, then stdout and stderr under `--- stdout ---` and `--- stderr ---` headers, each truncated to `max_result_chars`. The result is an error (`is_error`) when the exit code is not 0, on timeout (`timed out after N s`), or when output passes the cap (`[output exceeded N chars; process stopped]`). Tracebacks from the model's own code are shown, because the model needs them to fix its code.
 - MCP tools: see below.
 
 Path rule for file tools: resolve with `realpath`, require the result inside the resolved workspace.
@@ -208,8 +208,8 @@ Retries:
 Tools and sandbox:
 - AC10. `read_file` rejects `../x`, an absolute outside path, a symlink pointing out, a FIFO, a directory and a binary file. Nothing outside the workspace is read or changed.
 - AC11. `run_python` with `while True: pass` returns a timeout error near `python_timeout_s`. A grandchild process that stays in the same process group is gone afterward. (A grandchild that calls `setsid` is a documented limit and is not tested.)
-- AC12. `run_python` output above the cap is cut off without the agent holding more than the cap in memory, and the child is stopped. No code file remains in the workspace after a call.
-- AC13. The environment seen by `run_python` contains no `ANTHROPIC_API_KEY` and no variable outside the allowed set.
+- AC12. `run_python` output above the cap is cut off, and the child is stopped when a stream passes `4 * max_result_chars` bytes (the byte cap is 4 times the character cap so multibyte text is not flagged early). The agent never holds more than that per stream. Output between the character cap and the byte cap is truncated with the standard marker and is not an error. No code file remains in the workspace or the temp directory after a call, including after timeout, overflow, spawn failure and cancellation.
+- AC13. The environment seen by `run_python` contains no `ANTHROPIC_API_KEY` or other secret. We set only `PATH`, `LANG` and `HOME`. macOS and Python may add `__PYVENV_LAUNCHER__`, `__CF_USER_TEXT_ENCODING` and `LC_CTYPE`, which the test allows. Code in the child cannot raise its resource limits back.
 - AC14. Truncation adds the marker. `list_dir` caps at 500 and says so. Tool exceptions return no traceback.
 
 MCP (against `tests/fake_mcp_server.py`):
@@ -232,4 +232,4 @@ Evals:
 - That server returns failures as `{"error": {...}}` inside a normal result, not as MCP errors. The agent passes it through as text. It does not count it as `is_error`.
 - Prompt caching is off in v1. Revisit if eval cost is high. The minimum cacheable prompt on Sonnet 5.5 is 512 tokens.
 - Server-side refusal fallback (beta) is not used in v1.
-- Whether `run_python` should get a `RLIMIT_NPROC` value that is safe on both macOS and Linux. Settle during implementation with a test.
+- `RLIMIT_NPROC` for `run_python` is deliberately not set (ADR 0003).
