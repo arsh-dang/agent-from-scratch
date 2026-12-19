@@ -132,7 +132,9 @@ API retry layer (the SDK is created with `max_retries=0`, so we control and log 
 - Retry: connection errors, request timeouts (`api_timeout_s`), 408, 409, 429, and every 5xx including 529.
 - Do not retry other 4xx (400, 401, 403, 404, 413, 422 and the rest). End with status `error`. A 400 that reports an over-long prompt gets reason `context_too_long`.
 - Up to 5 attempts, numbered 1 to 5. After failed attempt `n` (1 to 4), wait `max(retry_after, uniform(0, min(30, 2^(n-1))))` seconds. Here `retry_after` is the server header in seconds, or 0. If `retry_after` exceeds 60, stop retrying and end with status `error`, reason `retry_after_too_long`.
-- Each attempt writes its own `api_call` record, including failures.
+- Each attempt writes its own `api_call` record, including failures. The record holds the attempt number, latency, HTTP status and the error class name. It never holds response text.
+- Failure reasons: `http_<status>` for a non-retryable status, `context_too_long`, `retries_exhausted`, `retry_after_too_long`. A missing `ANTHROPIC_API_KEY` is a config error (exit code 2) raised when the client is built, before any request.
+- The SDK client is built with `max_retries=0` and `timeout=api_timeout_s`. Errors that are not API errors (bugs) are not retried and end the run as `internal_error`.
 
 Tool errors:
 
