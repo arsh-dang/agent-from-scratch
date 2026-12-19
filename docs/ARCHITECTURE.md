@@ -56,6 +56,8 @@ Outside the diagram, two things apply on every path:
 - `tools/local`: `read_file`, `list_dir`.
 - `tools/python_runner`: `run_python`, the restricted-subprocess runner. `tools/_launcher.py` is the child-side script that sets resource limits and runs the code.
 - `tools/sandbox`: the workspace path guard (ADR 0003).
+- `cli` (and `__main__`): parses arguments, builds the config, registry, log and MCP client, runs the loop, prints the answer and a summary line, maps the final status to an exit code. It owns cleanup: it closes MCP in its own `async with`.
+- `textutil`: control-character escaping used by the console, the MCP client and the CLI.
 - `mcp_client`: starts mcp-github-tools over stdio, lists tools, filters by allowlist and read-only hint, converts schemas, forwards calls, tracks availability.
 - `runlog`: JSONL writer and console line printer. Computes cost from usage and `pricing`, keeps run totals, and guarantees one `run_end`. Never raises.
 - `evals/run_evals.py`: temp workspace per task, runs the loop, applies checks, aggregates metrics.

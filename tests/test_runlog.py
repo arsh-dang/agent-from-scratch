@@ -543,3 +543,11 @@ def test_warn_escapes_control_characters(config: Config) -> None:
     log.end("done")
     assert "\x1b" not in console.getvalue()
     assert console.getvalue().count("\n") == 1
+
+
+def test_start_twice_writes_one_run_start(config: Config) -> None:
+    log, _, _ = make_log(config)
+    log.start()
+    log.start()
+    log.end("done")
+    assert [r["type"] for r in records(log)] == ["run_start", "run_end"]

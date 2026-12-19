@@ -13,7 +13,7 @@ from typing import Any, Protocol
 from agent.config import Config
 from agent.llm import ApiError, ApiResponse, AttemptRecord
 from agent.pricing import Usage
-from agent.runlog import RunLog
+from agent.runlog import RunLog, RunSummary
 from agent.tools.registry import Registry
 
 SYSTEM_PROMPT = """\
@@ -54,6 +54,19 @@ class RunResult:
     duration_s: float
     run_id: str
 
+    @classmethod
+    def from_summary(cls, summary: RunSummary, answer: str | None) -> "RunResult":
+        return cls(
+            status=summary.status,
+            reason=summary.reason,
+            answer=answer,
+            steps=summary.steps,
+            usage=summary.usage,
+            cost_usd=summary.cost_usd,
+            duration_s=summary.duration_s,
+            run_id=summary.run_id,
+        )
+
 
 @dataclass
 class _State:
@@ -87,17 +100,9 @@ async def run_agent(
         log.warn(f"unexpected {type(exc).__name__} in the agent loop")
     finally:
         summary = log.end(state.status, state.reason, state.steps)
-    return RunResult(
-        status=summary.status,
-        reason=summary.reason,
-        # `done` always has a string (maybe empty); other statuses report the last text or None
-        answer=state.last_text if summary.status == "done" else (state.last_text or None),
-        steps=summary.steps,
-        usage=summary.usage,
-        cost_usd=summary.cost_usd,
-        duration_s=summary.duration_s,
-        run_id=summary.run_id,
-    )
+    # `done` always has a string (maybe empty); other statuses report the last text or None
+    answer = state.last_text if summary.status == "done" else (state.last_text or None)
+    return RunResult.from_summary(summary, answer)
 
 
 async def _loop(

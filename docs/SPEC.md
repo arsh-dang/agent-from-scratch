@@ -1,6 +1,6 @@
 # SPEC: Minimal tool-calling agent
 
-Status: draft v2. No code exists yet. Decisions are recorded in `docs/adr/`.
+Status: v2. Implemented except the eval script (section 9). Decisions are recorded in `docs/adr/`.
 
 ## 1. Goals
 
@@ -65,6 +65,8 @@ Secrets: the API key comes from `ANTHROPIC_API_KEY`. It is never logged, never w
 CLI: `python -m agent "<task>" --workspace DIR [--model M] [--max-steps N] [--no-mcp]`.
 
 Exit codes: 0 status `done`; 1 any other final status; 2 bad usage or config; 130 `interrupted`.
+
+CLI details: `--workspace` may also come from `AGENT_WORKSPACE`. The task must not be empty and is limited to 50,000 characters (exit 2). A missing `ANTHROPIC_API_KEY` is exit 2, reported before any request and before any log file is written. The final answer is printed on stdout with control characters other than newline and tab escaped. One summary line goes to stderr: `run <id>: <status> (<reason>) | N steps | $cost | seconds | log: <path>`. If MCP fails to start or collides with a local tool, the run ends with `mcp_start_failed` or `mcp_name_collision` before any API call, with a hint to fix the MCP config or pass `--no-mcp`. `--no-mcp` also skips a broken MCP config. The workspace is created with mode 0700. A `log_dir` inside the workspace (or equal to it) is exit 2, because the file tools could then read earlier logs. A second Ctrl-C during cleanup exits at once and may leave the MCP server process running. The CLI writes `run_start` first, so MCP warnings are logged after it.
 
 ## 5. Loop design
 

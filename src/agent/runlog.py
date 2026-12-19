@@ -23,6 +23,7 @@ from typing import Any, TextIO
 from agent.config import Config
 from agent.llm import ApiResponse, AttemptRecord
 from agent.pricing import Usage, cost_usd
+from agent.textutil import escape_control
 from agent.tools.registry import ToolOutcome
 
 MAX_ARGS_CHARS = 500
@@ -69,6 +70,7 @@ class RunLog:
         self._started_at = clock()
         self._fd: int | None = None
         self._degraded = False
+        self._started = False
         self._summary: RunSummary | None = None
         self._usage = Usage()
         self._cost = 0.0
@@ -78,6 +80,10 @@ class RunLog:
     # --- records -------------------------------------------------------------
 
     def start(self) -> None:
+        """Write `run_start`. Calling it again does nothing."""
+        if self._started:
+            return
+        self._started = True
         try:
             dump = dataclasses.asdict(self._config)
             # The command line may carry a token; the program name is enough to debug with.
@@ -141,7 +147,7 @@ class RunLog:
             is_error=outcome.result.is_error,
             duration_ms=round(outcome.duration_ms, 1),
         )
-        name = _printable(outcome.name)  # model-controlled for an unknown tool
+        name = escape_control(outcome.name)  # model-controlled for an unknown tool
         label = f"{name} (error)" if outcome.result.is_error else name
         self._step.tools.append(label)
         self._step.chars += outcome.result_chars
@@ -158,7 +164,7 @@ class RunLog:
     def warn(self, message: str) -> None:
         """Write a `warning` record and print it on the console."""
         self._write("warning", message=message)
-        self._print(f"warning: {_printable(message)}")
+        self._print(f"warning: {escape_control(message)}")
 
     def cost_so_far(self) -> float | None:
         """Cost of the run so far, or None if the model has no price entry."""
@@ -261,11 +267,6 @@ class _StepTotals:
     cost: float | None = 0.0
     tools: list[str] = dataclasses.field(default_factory=list)
     chars: int = 0
-
-
-def _printable(text: str) -> str:
-    """Escape control characters so text cannot move the cursor or forge console lines."""
-    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in text)
 
 
 def _size(chars: int) -> str:

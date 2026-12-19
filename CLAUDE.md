@@ -5,7 +5,7 @@ Minimal tool-calling agent in Python. Anthropic SDK direct, no framework.
 Read first: `docs/SPEC.md`, `docs/ARCHITECTURE.md`, `docs/adr/`.
 
 ## Status
-Done: `read_file`, `list_dir`, `run_python`, config, pricing, API client with retries, tool registry, run log, agent loop, MCP client. Next: CLI, evals. Write failing tests first, show them fail, then implement.
+Done: `read_file`, `list_dir`, `run_python`, config, pricing, API client with retries, tool registry, run log, agent loop, MCP client, CLI. Next: evals. Write failing tests first, show them fail, then implement.
 
 ## Rules
 - Follow SPEC.md. If code and spec disagree, ask which is right, then fix one.
@@ -37,8 +37,10 @@ Done: `read_file`, `list_dir`, `run_python`, config, pricing, API client with re
 - Format and fix: `uv run ruff format . && uv run ruff check --fix .`
 - Setup: `uv sync`
 
+## Run command
+- `uv run python -m agent "task" --workspace ./ws` (calls the real API: ask first)
+
 ## Commands (planned)
-- `uv run python -m agent "task" --workspace ./ws`
 - `uv run python evals/run_evals.py`
 
 ## Hooks

@@ -4,7 +4,7 @@ A minimal tool-calling AI agent in Python, built on the Anthropic SDK directly. 
 
 The loop is small enough to read in one sitting: send messages, run the tools the model asks for, return the results, and repeat until the model answers or a limit is hit. Every step is logged with tokens and cost, and an eval script measures pass rate, steps, cost and latency.
 
-> **Status: work in progress.** The design is fully specified and the first modules are built. The agent loop, API client, `run_python`, MCP client, CLI and evals are not built yet, so you cannot run the agent today. See [Status](#status).
+> **Status: work in progress.** The agent, its tools, the MCP client and the CLI are built and tested with fakes (no network). The eval script is not built yet, and the agent has not yet been run against the real API. See [Status](#status).
 
 ## Why this exists
 
@@ -17,21 +17,20 @@ Most agent tutorials hide the interesting parts inside a framework. This project
 
 ## Status
 
-Built and tested (72 tests):
+Built and tested (all offline, no API key needed):
 
 - `read_file` and `list_dir` with a workspace path guard: blocks `..`, absolute paths, symlinks pointing out, FIFOs, binary files and oversized files.
-- Configuration: defaults, then environment variables, then overrides, with strict validation.
+- `run_python` in a restricted subprocess with resource limits, a time limit and process-group cleanup. It is a guard, not a security boundary.
+- Configuration: defaults, then environment variables, then command-line options, with strict validation.
 - Pricing: per-model cost math for Claude Sonnet 5.5 and Claude Haiku 5.5, including Haiku's higher tier above 100,000 prompt tokens.
+- API client with retries and exponential backoff with jitter.
+- Tool registry with argument validation, timeouts, truncation and error results.
+- Agent loop with step, time and cost limits and every stop reason handled.
+- JSONL run logs with per-step tokens and cost, and a one-line console summary per step.
+- MCP client for [mcp-github-tools](https://github.com/arsh-dang/mcp-github-tools): read-only allowlist plus `readOnlyHint`.
+- CLI: `python -m agent "<task>" --workspace DIR`.
 
-Planned, in this order:
-
-1. API client with retries and exponential backoff with jitter
-2. `run_python` in a restricted subprocess
-3. Tool registry, then the agent loop
-4. JSONL run logs with per-step cost
-5. MCP client for [mcp-github-tools](https://github.com/arsh-dang/mcp-github-tools) (read-only allowlist)
-6. CLI
-7. Eval script with 10 tasks
+Still to do: the eval script with 10 tasks, and a first real run against the API (each run costs money, so it needs your say-so).
 
 The full requirements and 22 acceptance criteria are in [docs/SPEC.md](docs/SPEC.md).
 
@@ -63,13 +62,15 @@ Run all checks. They need no network and no API key:
 uv run ruff format --check . && uv run ruff check . && uv run mypy && uv run pytest -q
 ```
 
-## Planned usage
-
-This does not work yet. It is the target interface from the spec.
+## Usage
 
 ```bash
 export ANTHROPIC_API_KEY=...        # never logged, never passed to subprocesses
 uv run python -m agent "Summarise the files in the workspace" --workspace ./ws
+# options: --model M, --max-steps N, --no-mcp
+# exit codes: 0 done, 1 any other final status, 2 bad usage or config, 130 interrupted
+
+# planned, not built yet:
 uv run python evals/run_evals.py    # 10 tasks: pass rate, steps, cost, latency
 ```
 

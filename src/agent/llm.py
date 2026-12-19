@@ -11,7 +11,7 @@ import random
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 import anthropic
 
@@ -96,6 +96,11 @@ def make_client(config: Config, env: Mapping[str, str]) -> anthropic.AsyncAnthro
     if not api_key:
         raise ConfigError("ANTHROPIC_API_KEY is not set")
     return anthropic.AsyncAnthropic(api_key=api_key, max_retries=0, timeout=config.api_timeout_s)
+
+
+def make_llm(config: Config, env: Mapping[str, str]) -> "LLMClient":
+    """A ready-to-use `LLMClient` on a real SDK client. Raises ConfigError without a key."""
+    return LLMClient(cast("_Client", make_client(config, env)))
 
 
 class LLMClient:

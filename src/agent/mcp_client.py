@@ -24,6 +24,7 @@ from mcp import ClientSession, ConnectionClosedError, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from agent.config import Config
+from agent.textutil import escape_control
 from agent.tools.registry import ToolDisconnected, ToolSpec
 from agent.tools.result import ToolResult
 
@@ -154,7 +155,7 @@ class McpClient:
         return specs
 
     def _spec(self, tool: mt.Tool) -> ToolSpec | None:
-        description = _escape(tool.description or "")
+        description = _escape_text(tool.description or "")
         if len(description) > MAX_DESCRIPTION_CHARS:
             description = description[: MAX_DESCRIPTION_CHARS - 3] + "..."
         schema = tool.input_schema if isinstance(tool.input_schema, dict) else {}
@@ -226,7 +227,7 @@ def result_to_text(result: Any, limit: int = 100_000) -> tuple[str, bool]:
         else:
             kind = str(getattr(block, "type", ""))
             raw = f"[{kind if _BLOCK_TYPE.fullmatch(kind) else 'non-text'} content not shown]"
-        piece = _escape(raw[:remaining])
+        piece = _escape_text(raw[:remaining])
         more = more or len(raw) > remaining
         parts.append(piece)
         used += len(piece) + 1
@@ -242,8 +243,5 @@ def result_to_text(result: Any, limit: int = 100_000) -> tuple[str, bool]:
     return "\n".join(parts), is_error
 
 
-def _escape(text: str) -> str:
-    """Escape control and other non-printable characters, but keep newlines and tabs."""
-    return "".join(
-        c if c.isprintable() or c in "\n\t" else c.encode("unicode_escape").decode() for c in text
-    )
+def _escape_text(text: str) -> str:
+    return escape_control(text, keep="\n\t")

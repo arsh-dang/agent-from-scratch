@@ -10,7 +10,15 @@ import httpx2 as httpx
 import pytest
 
 from agent.config import Config, ConfigError, load_config
-from agent.llm import ApiError, AttemptRecord, LLMClient, backoff_delay, build_request, make_client
+from agent.llm import (
+    ApiError,
+    AttemptRecord,
+    LLMClient,
+    backoff_delay,
+    build_request,
+    make_client,
+    make_llm,
+)
 from agent.pricing import Usage
 
 REQUEST = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
@@ -326,3 +334,9 @@ async def test_per_call_on_attempt_receives_every_attempt(config: Config) -> Non
     await harness.client.create_message(config, "s", [], [], on_attempt=seen.append)
     assert [(r.attempt, r.status) for r in seen] == [(1, 500), (2, None)]
     assert [r.attempt for r in harness.records] == [1, 2]  # the constructor callback still fires
+
+
+def test_make_llm_needs_the_api_key_and_returns_an_llm_client(config: Config) -> None:
+    with pytest.raises(ConfigError, match="ANTHROPIC_API_KEY"):
+        make_llm(config, {})
+    assert isinstance(make_llm(config, {"ANTHROPIC_API_KEY": "sk-test"}), LLMClient)
