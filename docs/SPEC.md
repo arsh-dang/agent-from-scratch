@@ -85,7 +85,7 @@ State: `messages` (Anthropic format) and `step` (integer, starts at 0). `run_sta
    - anything else (for example `stop_sequence`, which we never set): status `error`, reason `unexpected_stop_reason`.
 8. Any uncaught exception in the loop: status `error`, reason `internal_error`, with the exception type logged. Ctrl-C: status `interrupted`. Both still run cleanup.
 
-Final statuses: `done`, `max_steps`, `budget`, `truncated`, `refused`, `error`, `interrupted`. Every non-`done` status also has a `reason` string: `max_steps` has `max_steps`, `budget` has `time` or `cost`, `truncated` has `max_tokens`, `refused` has the category (or `unknown` if the API sent none or one we do not know), `interrupted` has `user_interrupt`, and `error` has the API failure reasons from section 7, `empty_tool_use`, `unexpected_stop_reason`, `mcp_start_failed`, `config` or `internal_error`.
+Final statuses: `done`, `max_steps`, `budget`, `truncated`, `refused`, `error`, `interrupted`. Every non-`done` status also has a `reason` string: `max_steps` has `max_steps`, `budget` has `time` or `cost`, `truncated` has `max_tokens`, `refused` has the category (or `unknown` if the API sent none or one we do not know), `interrupted` has `user_interrupt`, and `error` has the API failure reasons from section 7, `empty_tool_use`, `unexpected_stop_reason`, `mcp_start_failed`, `mcp_name_collision`, `config` or `internal_error`.
 
 Result object: `status`, `reason`, `answer` (string for `done`; for other statuses the last assistant text, or null), `steps`, `usage` totals, `cost_usd`, `duration_s`, `run_id`.
 
@@ -125,12 +125,16 @@ Argument validation: arguments are checked against the tool's JSON schema before
 MCP specifics:
 
 - At startup, `list_tools`. Expose a tool only if its name is in `mcp_allowlist` and, when `mcp_require_readonly_hint` is true, its `readOnlyHint` is true. Allowlisted names the server lacks, or refuses to mark read-only, produce a warning in the log.
-- A name that equals a local tool name is a startup error (`mcp_name_collision`).
-- Server descriptions are cut to 1000 characters before going to the API.
+- A name that equals a local tool name is a startup error (`mcp_name_collision`). The check covers allowlisted names that the server offers, so an allowlist entry the server lacks is only a warning.
+- Server descriptions are cut to 1000 characters including a trailing `...`, and control characters other than newline and tab are escaped, before going to the API. Server input schemas over 20,000 characters (or that cannot be measured) are not exposed, with a warning. At most 500 tools and 20 `list_tools` pages are read, with a warning when either cap is hit.
 - A call that times out marks all MCP tools unavailable for the rest of the run, because a cancelled stdio call can leave the session unusable. The result is an `is_error`, and the run continues with local tools.
 - If the server exits or disconnects mid-run, same handling.
 - If the server cannot start, the run ends with `mcp_start_failed`. Pass `--no-mcp` to run without it.
 - A name outside the allowlist is rejected in the registry before any call to the server.
+- Allowlisted tools whose names the Anthropic API would reject (not `[A-Za-z0-9_-]{1,64}`) are not exposed, with a warning, because one bad name fails the whole request.
+- The server's stderr is discarded, so a server cannot write to the terminal. Startup (connect, initialize, `list_tools`) must finish within `tool_timeout_s`. Any startup failure is `mcp_start_failed` and no exception text is kept. `list_tools` pages are followed up to 20 pages.
+- The server inherits the agent's working directory. It is not pinned, because a relative `mcp_command` must keep working.
+- Results: text accumulation stops at `2 * max_result_chars` with `[more content not shown]`, control characters other than newline and tab are escaped, and then the registry applies its own cap. Text blocks are joined with newlines, other blocks become `[<type> content not shown]`, an empty result is `[empty result]`, and `structuredContent` is used only when there are no blocks. A server-side tool error (`isError`) is an `is_error` result and MCP stays available. A dead connection raises `ToolDisconnected`, which disables MCP for the run.
 
 ## 7. Error handling
 
@@ -226,7 +230,7 @@ MCP (against `tests/fake_mcp_server.py`):
 - AC15. Allowlisted tools with `readOnlyHint: true` appear in the API request. A non-allowlisted name from the model is rejected without reaching the server. A tool without the hint is not exposed, with a warning.
 - AC16. A name collision with a local tool fails startup. A server that cannot start ends the run with `mcp_start_failed`, and `--no-mcp` avoids it.
 - AC17. A server crash or call timeout mid-run disables MCP tools, and the run continues with local tools.
-- AC18. Only variables named in `mcp_env` reach the server process. `ANTHROPIC_API_KEY` never does.
+- AC18. The server process gets only the variables named in `mcp_env`, plus the six safe ones the MCP SDK always adds (`HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, `USER`). `ANTHROPIC_API_KEY` never reaches it.
 
 Logging, cost and config:
 - AC19. Each run writes `run_start`, one `api_call` per attempt, one `tool_call` per tool use and one `run_end`. Cost matches a hand calculation on a fixed fixture. An unknown model gives `cost_usd = null` and a warning. The API key appears in no log or result file.
