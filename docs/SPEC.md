@@ -111,9 +111,11 @@ All tools expose a JSON schema. All failures become `is_error` results, never ex
 - `run_python(code)`: run code under the rules in ADR 0003. Returns `exit code: N`, then stdout and stderr under `--- stdout ---` and `--- stderr ---` headers, each truncated to `max_result_chars`. The result is an error (`is_error`) when the exit code is not 0, on timeout (`timed out after N s`), or when output passes the cap (`[output exceeded N chars; process stopped]`). Tracebacks from the model's own code are shown, because the model needs them to fix its code.
 - MCP tools: see below.
 
+Registry rules: a handler may raise `ToolDisconnected` when its backend is gone (the MCP client will, on disconnect). The registry then marks that whole source unavailable for the rest of the run. A timeout of an `mcp` tool does the same. A `TimeoutError` raised inside a handler is an ordinary tool error, not the registry timeout. Exception messages from handlers are returned to the model cut to 200 characters, with the exception type and no traceback: the built-in tools return their own errors and rarely raise, and the message is what lets the model recover. `read_file` and `list_dir` run in worker threads, which cannot be cancelled: after a timeout the thread finishes in the background, bounded by `max_read_bytes` and the 10,000-entry scan cap. `run_python`'s cap is `2 * max_result_chars + 200`, because its result holds two streams. The registry applies the timeout, truncation and logging fields uniformly. A tool that already truncated its own output is not truncated twice: the registry cuts only when a result exceeds `max_result_chars` by more than the marker allowance (80 chars). `run_python` gets a registry timeout 5 s longer than `python_timeout_s`, so the runner can kill its process group and report cleanly. The tool list sent to the API never changes during a run; an unavailable tool returns an error instead.
+
 Path rule for file tools: resolve with `realpath`, require the result inside the resolved workspace.
 
-Argument validation: arguments are checked against the tool's JSON schema before the handler runs. Invalid arguments and unknown tool names return an `is_error` result listing valid tools. These count as a normal step.
+Argument validation: arguments are checked against the tool's JSON schema before the handler runs. The validator supports `type` (one or several), `properties`, `required`, `additionalProperties: false`, `items`, `enum`, `minimum` and `maximum`. Error messages name the field and expected type and never echo the value. An unknown tool name returns an `is_error` result listing the valid tools. Invalid arguments return an `is_error` result listing each problem (field and expected type), not the tool list. These count as a normal step.
 
 MCP specifics:
 
@@ -153,7 +155,7 @@ One JSONL file per run: `logs/<run_id>.jsonl`.
 
 - `run_start`: run_id, model, config with secrets removed, task.
 - `api_call`: step, attempt, latency_ms, stop_reason, usage (`input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`), cost_usd, error if any.
-- `tool_call`: step, tool, source (`local` or `mcp`), args truncated to 500 chars, result_chars, is_error, duration_ms.
+- `tool_call`: step, tool, source (`local`, `mcp`, or `unknown` when the model named a tool that does not exist), args truncated to 500 chars, result_chars, is_error, duration_ms.
 - `run_end`: status, reason, steps, usage totals, cost_usd, duration_s.
 
 Console: one line per step, for example `step 3 | read_file | 1.2 KB | 1,840 in / 212 out | $0.0058`.
