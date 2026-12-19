@@ -122,7 +122,16 @@ class LLMClient:
         system: str,
         tools: Sequence[Mapping[str, Any]],
         messages: Sequence[Mapping[str, Any]],
+        on_attempt: Callable[[AttemptRecord], None] | None = None,
     ) -> ApiResponse:
+        """One API call with retries. `on_attempt` also gets every attempt, besides the
+        constructor callback, so the caller can tag attempts with its own step number."""
+
+        def report(record: AttemptRecord) -> None:
+            self._on_attempt(record)
+            if on_attempt is not None:
+                on_attempt(record)
+
         request = build_request(config, system, tools, messages)
         for attempt in range(1, self._max_attempts + 1):
             started = self._clock()
@@ -134,7 +143,7 @@ class LLMClient:
                 status, retry_after = exc.status_code, _retry_after(exc)
                 label = type(exc).__name__
                 if not _is_retryable_status(status):
-                    self._record(attempt, started, status, label)
+                    self._record(report, attempt, started, status, label)
                     reason = "context_too_long" if _context_too_long(exc) else f"http_{status}"
                     # `from None`: the SDK exception carries request headers, including the API key.
                     raise ApiError(reason, status=status) from None
@@ -143,7 +152,7 @@ class LLMClient:
                 # a slow trickle can outlast them.
                 status, retry_after, label = None, 0.0, type(exc).__name__
             else:
-                self._record(attempt, started, None, None)
+                self._record(report, attempt, started, None, None)
                 return ApiResponse(
                     content=list(message.content),
                     stop_reason=message.stop_reason,
@@ -152,18 +161,19 @@ class LLMClient:
                 )
 
             if retry_after > MAX_RETRY_AFTER_S:
-                self._record(attempt, started, status, label)
+                self._record(report, attempt, started, status, label)
                 raise ApiError("retry_after_too_long", status=status)
             if attempt == self._max_attempts:
-                self._record(attempt, started, status, label)
+                self._record(report, attempt, started, status, label)
                 raise ApiError("retries_exhausted", status=status)
             delay = backoff_delay(attempt, retry_after, self._rand)
-            self._record(attempt, started, status, label, delay)
+            self._record(report, attempt, started, status, label, delay)
             await self._sleep(delay)
         raise AssertionError("unreachable: the loop always returns or raises")  # pragma: no cover
 
     def _record(
         self,
+        report: Callable[[AttemptRecord], None],
         attempt: int,
         started: float,
         status: int | None,
@@ -171,7 +181,7 @@ class LLMClient:
         delay_s: float | None = None,
     ) -> None:
         latency_ms = (self._clock() - started) * 1000
-        self._on_attempt(AttemptRecord(attempt, latency_ms, status, error, delay_s))
+        report(AttemptRecord(attempt, latency_ms, status, error, delay_s))
 
 
 def _is_retryable_status(status: int) -> bool:

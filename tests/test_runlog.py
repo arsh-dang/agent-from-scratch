@@ -11,7 +11,7 @@ import pytest
 
 from agent.config import Config, load_config
 from agent.llm import ApiResponse, AttemptRecord
-from agent.pricing import Usage
+from agent.pricing import Usage, cost_usd
 from agent.runlog import RunLog
 from agent.tools.registry import ToolOutcome
 from agent.tools.result import ToolResult
@@ -21,7 +21,10 @@ USAGE = Usage(
     output_tokens=500,
     cache_creation_input_tokens=400,
     cache_read_input_tokens=2000,
-)  # costs exactly $0.0082 on claude-sonnet-5-5
+)
+PER_CALL = (
+    cost_usd("claude-sonnet-5-5", USAGE) or 0.0
+)  # the literal hand calculations live in test_pricing
 
 
 class Clock:
@@ -129,7 +132,7 @@ def test_successful_api_call_logs_usage_and_cost(config: Config) -> None:
         "cache_creation_input_tokens": 400,
         "cache_read_input_tokens": 2000,
     }
-    assert call["cost_usd"] == pytest.approx(0.0082)
+    assert call["cost_usd"] == pytest.approx(PER_CALL)
     assert call["error"] is None
 
 
@@ -154,7 +157,7 @@ def test_cost_so_far_sums_successful_calls_for_the_budget_check(config: Config) 
     assert log.cost_so_far() == 0.0
     log.api_call(1, ok_attempt(), response())
     log.api_call(2, ok_attempt(), response())
-    assert log.cost_so_far() == pytest.approx(0.0164)
+    assert log.cost_so_far() == pytest.approx(2 * PER_CALL)
     log.end("done")
 
 
@@ -215,10 +218,10 @@ def test_run_end_has_status_reason_steps_totals_cost_and_duration(config: Config
     assert end["steps"] == 2
     assert end["usage"]["input_tokens"] == 2000
     assert end["usage"]["cache_read_input_tokens"] == 4000
-    assert end["cost_usd"] == pytest.approx(0.0164)
+    assert end["cost_usd"] == pytest.approx(2 * PER_CALL)
     assert end["duration_s"] == pytest.approx(12.5)
     assert summary.status == "max_steps"
-    assert summary.cost_usd == pytest.approx(0.0164)
+    assert summary.cost_usd == pytest.approx(2 * PER_CALL)
     assert summary.usage.output_tokens == 1000
 
 
@@ -288,7 +291,10 @@ def test_console_line_for_a_tool_step(config: Config) -> None:
     log.api_call(3, ok_attempt(), response(Usage(1840, 212)))
     log.tool_call(3, tool_outcome("read_file", chars=1200), {"path": "a"})
     log.end_step(3)
-    assert "step 3 | read_file | 1.2 KB | 1,840 in / 212 out | $0.0058" in console.getvalue()
+    expected = cost_usd("claude-sonnet-5-5", Usage(1840, 212)) or 0.0
+    assert (
+        f"step 3 | read_file | 1.2 KB | 1,840 in / 212 out | ${expected:.4f}" in console.getvalue()
+    )
     log.end("done")
 
 
@@ -392,7 +398,7 @@ def test_a_record_that_fails_to_build_is_skipped_and_the_run_end_is_still_writte
     assert types == ["run_start", "tool_call", "run_end"]
     assert summary.status == "done"
     assert console.getvalue().count("log record skipped") == 1
-    assert log.cost_so_far() == pytest.approx(0.0082)  # the totals still counted it
+    assert log.cost_so_far() == pytest.approx(PER_CALL)  # the totals still counted it
 
 
 # --- review round: secrets, injection, paths, limits -------------------------
@@ -498,13 +504,42 @@ def test_unknown_model_warns_at_start_even_if_no_call_succeeds(tmp_path: Path) -
     assert console.getvalue().count("no price") == 1
 
 
-def test_cost_matches_a_hand_calculation_for_all_four_fields(config: Config) -> None:
-    # sonnet 5.5 per MTok: 1000 in * $2 + 500 out * $10
-    # + 400 cache write * $2.50 + 2000 cache read * $0.10
-    # = 0.002 + 0.005 + 0.001 + 0.0002 = 0.0082
+def test_cost_uses_all_four_usage_fields(config: Config) -> None:
+    # The four-field arithmetic is checked against literals in test_pricing; this checks the log.
     log, _, _ = make_log(config)
     log.start()
     log.api_call(1, ok_attempt(), response())
     log.end("done", steps=1)
-    assert records(log)[1]["cost_usd"] == pytest.approx(0.0082, abs=1e-9)
-    assert log.cost_so_far() == pytest.approx(0.0082, abs=1e-9)
+    assert records(log)[1]["cost_usd"] == pytest.approx(PER_CALL, abs=1e-9)
+    assert log.cost_so_far() == pytest.approx(PER_CALL, abs=1e-9)
+
+
+def test_warn_writes_a_warning_record_and_a_console_line(config: Config) -> None:
+    log, console, _ = make_log(config)
+    log.start()
+    log.warn("model returned no text")
+    log.end("done")
+    rows = records(log)
+    assert rows[1]["type"] == "warning" and rows[1]["message"] == "model returned no text"
+    assert "warning: model returned no text" in console.getvalue()
+
+
+def test_control_characters_in_a_tool_name_never_reach_the_console(config: Config) -> None:
+    log, console, _ = make_log(config)
+    log.start()
+    log.api_call(1, ok_attempt(), response(Usage(10, 5)))
+    log.tool_call(1, tool_outcome("bad\x1b[31m\nname\r"), {})
+    log.end_step(1)
+    out = console.getvalue()
+    assert "\x1b" not in out and "\r" not in out
+    assert out.count("\n") == 1  # exactly one line
+    log.end("done")
+
+
+def test_warn_escapes_control_characters(config: Config) -> None:
+    log, console, _ = make_log(config)
+    log.start()
+    log.warn("oops \x1b[0m\nsecond line")
+    log.end("done")
+    assert "\x1b" not in console.getvalue()
+    assert console.getvalue().count("\n") == 1

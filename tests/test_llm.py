@@ -318,3 +318,11 @@ async def test_attempt_error_label_is_the_class_name_only(config: Config) -> Non
     await harness.call(config)
     assert harness.records[0].error == "APIStatusError"
     assert harness.records[0].status == 429
+
+
+async def test_per_call_on_attempt_receives_every_attempt(config: Config) -> None:
+    harness = Harness([status_error(500), ok_message()])
+    seen: list[AttemptRecord] = []
+    await harness.client.create_message(config, "s", [], [], on_attempt=seen.append)
+    assert [(r.attempt, r.status) for r in seen] == [(1, 500), (2, None)]
+    assert [r.attempt for r in harness.records] == [1, 2]  # the constructor callback still fires

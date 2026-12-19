@@ -141,7 +141,8 @@ class RunLog:
             is_error=outcome.result.is_error,
             duration_ms=round(outcome.duration_ms, 1),
         )
-        label = f"{outcome.name} (error)" if outcome.result.is_error else outcome.name
+        name = _printable(outcome.name)  # model-controlled for an unknown tool
+        label = f"{name} (error)" if outcome.result.is_error else name
         self._step.tools.append(label)
         self._step.chars += outcome.result_chars
 
@@ -153,6 +154,11 @@ class RunLog:
         cost = "$?" if totals.cost is None else f"${totals.cost:.4f}"
         usage = f"{totals.usage.input_tokens:,} in / {totals.usage.output_tokens:,} out"
         self._print(f"step {step} | {tools} | {size} | {usage} | {cost}")
+
+    def warn(self, message: str) -> None:
+        """Write a `warning` record and print it on the console."""
+        self._write("warning", message=message)
+        self._print(f"warning: {_printable(message)}")
 
     def cost_so_far(self) -> float | None:
         """Cost of the run so far, or None if the model has no price entry."""
@@ -255,6 +261,11 @@ class _StepTotals:
     cost: float | None = 0.0
     tools: list[str] = dataclasses.field(default_factory=list)
     chars: int = 0
+
+
+def _printable(text: str) -> str:
+    """Escape control characters so text cannot move the cursor or forge console lines."""
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in text)
 
 
 def _size(chars: int) -> str:
