@@ -4,7 +4,7 @@ A minimal tool-calling AI agent in Python, built on the Anthropic SDK directly. 
 
 The loop is small enough to read in one sitting: send messages, run the tools the model asks for, return the results, and repeat until the model answers or a limit is hit. Every step is logged with tokens and cost, and an eval script measures pass rate, steps, cost and latency.
 
-> **Status: work in progress.** The agent, its tools, the MCP client and the CLI are built and tested with fakes (no network). The eval script is built too. The agent has not yet been run against the real API. See [Status](#status).
+> **Status: complete (v1).** Everything in the spec is built and tested with fakes (532 tests, no network), and the agent has been run against the real API: 9 of 10 eval tasks passed on both Haiku 5.5 and Sonnet 5.5, and the real `mcp-github-tools` check passed. Known gaps are listed under [Known limits](#known-limits).
 
 ## Why this exists
 
@@ -34,7 +34,17 @@ Built and tested (all offline, no API key needed):
 
 Credentials: `ANTHROPIC_API_KEY`, or sign in once with `ant auth login` (short-lived token for one workspace, no key in the environment).
 
-Still to do: a first real run against the API (each run costs money, so it needs your say-so).
+Real runs (2026-12-20, total cost under 7 cents): Haiku 5.5 passed 9 of 10 tasks, and Sonnet 5.5 passed 9 of 10 at 2.2 steps and $0.006 per task on average. Both missed `fibonacci-20` with the same off-by-one in the model's own code. A manual run against the real `mcp-github-tools` called `repo_stats` and answered correctly.
+
+### Known limits
+
+Fixing these is future work:
+
+- `run_python` code can still read the agent's environment, and a key could leak if the model encodes it and passes it on. The OS sandbox exists on macOS only; elsewhere `run_python` refuses to run unless you opt in. Details: [ADR 0003](docs/adr/0003-sandboxing.md).
+- The access token that `ant auth login` produces is not redacted from tool output, and a profile's own `credentials_path` override is not on the read-deny list. [ADR 0004](docs/adr/0004-api-key-billing.md).
+- The `open` command was not tested inside the sandbox.
+- Nothing limits spend per workspace except the per-run `max_cost_usd`. Set a limit in the Console as well.
+- No Linux sandbox, no prompt caching, no streaming.
 
 The full requirements and 25 acceptance criteria are in [docs/SPEC.md](docs/SPEC.md).
 

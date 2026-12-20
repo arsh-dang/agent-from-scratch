@@ -5,7 +5,7 @@ Minimal tool-calling agent in Python. Anthropic SDK direct, no framework.
 Read first: `docs/PROJECT_MEMORY.md` (auto-refreshed before compaction), `docs/SPEC.md`, `docs/ARCHITECTURE.md`, `docs/adr/`.
 
 ## Status
-Done: `read_file`, `list_dir`, `run_python`, config, pricing, API client with retries, tool registry, run log, agent loop, MCP client, CLI. Evals, macOS sandbox for `run_python`, secret redaction. Next: first real run (ask the user first). Write failing tests first, show them fail, then implement.
+Done: `read_file`, `list_dir`, `run_python`, config, pricing, API client with retries, tool registry, run log, agent loop, MCP client, CLI. Evals, macOS sandbox for `run_python`, secret redaction, CLI sign-in. Project complete (v1); AC22 met by real runs. Known gaps are in README "Known limits". Write failing tests first, show them fail, then implement.
 
 ## Rules
 - Follow SPEC.md. If code and spec disagree, ask which is right, then fix one.

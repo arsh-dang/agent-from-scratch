@@ -1,6 +1,6 @@
 # SPEC: Minimal tool-calling agent
 
-Status: v3. Implemented, including the eval script (section 9). No real API run yet (AC22). Decisions are recorded in `docs/adr/`.
+Status: v3, complete. Implemented, including the eval script (section 9). AC22 was met by manual runs on 2026-12-20 (see `docs/BUILD_LOG.md`). Decisions are recorded in `docs/adr/`.
 
 ## 1. Goals
 

@@ -463,7 +463,13 @@ def test_python_dash_m_agent_without_a_key_exits_2(tmp_path: Path) -> None:
         timeout=60,
         cwd=tmp_path,
         check=False,
-        env={"PATH": "/usr/bin:/bin"},
+        # An empty config folder and a fake HOME: a real `ant auth login` on this machine must
+        # never be found, or this test would make a paid API call.
+        env={
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "ANTHROPIC_CONFIG_DIR": str(tmp_path / "no-sign-in"),
+        },
     )
     assert done.returncode == 2 and "ANTHROPIC_API_KEY" in done.stderr
 

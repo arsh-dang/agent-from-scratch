@@ -43,3 +43,9 @@ Signed in with `ant auth login` (installer ran through Homebrew), confirmed the 
 Sonnet 5.5, same setup and $0.50 per-run cap: 9/10 passed (90%, so AC22's 80% bar is met), $0.0592 total, 2.2 steps on average (max 3), latency mean 5.2 s and p95 9.0 s. `fibonacci-20` failed again, and the logs show both models wrote the same off-by-one (`range(18)` from F(1), F(2) prints F(19)). We checked the task: the prompt is clear and 6765 is right, so we kept it as a genuine, if repeatable, model mistake instead of loosening the check. The manual check against the real mcp-github-tools is still open.
 
 Manual check against the real mcp-github-tools (no token, Haiku 5.5, allowlist `repo_stats` and `latest_issues`, launched with `uv run --directory ~/Documents/FastMCP python -m my_mcp.server`): the model called `repo_stats` for this repository and reported the stars and language correctly. 2 steps, $0.0004, 3.8 s, no warnings. With the Sonnet run above, AC22 is complete.
+
+## 2026-12-20: v1 declared complete
+
+All spec items are built and AC22 is met by real runs. The owner chose to close v1 with the known gaps recorded rather than fix them first: the sandbox covers macOS only and cannot hide the agent's environment from model code, the resolved sign-in token and a profile's `credentials_path` override are not covered by redaction or the deny list, `open` was not tested in the sandbox, and no per-workspace spend limit is set. They are listed in the README under Known limits.
+
+One test slip while closing v1: `test_python_dash_m_agent_without_a_key_exits_2` starts the agent as a subprocess with a minimal environment, so once a real `ant auth login` existed it found that sign-in and made a real API call ($0.0022) instead of exiting 2. The shared fixture only protects the pytest process, not subprocesses. The test now gets a fake HOME and an empty `ANTHROPIC_CONFIG_DIR`. Any new subprocess test of the CLI must do the same.
