@@ -9,7 +9,7 @@ Done: `read_file`, `list_dir`, `run_python`, config, pricing, API client with re
 
 ## Rules
 - Follow SPEC.md. If code and spec disagree, ask which is right, then fix one.
-- No agent frameworks (ADR 0001). API-key billing only (ADR 0004).
+- No agent frameworks (ADR 0001). API billing only, API key or `ant auth login` sign-in, never a subscription (ADR 0004).
 - Model default `claude-sonnet-5-5`. Request rules in SPEC section 5: no `temperature`/`top_p`/`top_k`, no `thinking: disabled`, no forced `tool_choice`. All return 400.
 - Default is `thinking: {"type": "between_tools"}` at `medium` effort. Do not send other fields with `between_tools`.
 - Append assistant `response.content` to messages unchanged.

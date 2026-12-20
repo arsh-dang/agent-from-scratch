@@ -396,3 +396,8 @@ def test_a_confirmed_real_run_still_prints_the_worst_case_cost(
     shown = out + err
     assert "1 runs" in shown and "$1.00" in shown and "worst case" in shown
     assert code in (0, 1)
+
+
+def test_a_real_eval_run_without_credentials_names_both_ways_to_sign_in(tmp_path: Path) -> None:
+    code, _, err = run_real(tmp_path, ["--yes"], {})
+    assert code == 2 and "ant auth login" in err

@@ -12,7 +12,7 @@ from agent.runlog import RunLog
 from agent.tools.builtin import local_tools
 from agent.tools.registry import Registry
 
-SECRET_ENV_NAMES = ("ANTHROPIC_API_KEY",)
+SECRET_ENV_NAMES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_IDENTITY_TOKEN")
 
 
 def secrets_from_env(config: Config, env: Mapping[str, str]) -> list[str]:

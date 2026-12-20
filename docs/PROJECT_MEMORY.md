@@ -22,6 +22,7 @@ the ADRs, not here.
 
 ## Known gaps and open work
 - `run_python` runs under macOS `sandbox-exec` (no network, writes only in the workspace) and refuses without it; `AGENT_ALLOW_UNSANDBOXED_PYTHON` only applies where sandbox-exec is missing (ADR 0006, the owner chose this over the agent's advice), and unsandboxed runs warn and log `sandboxed: false`. The child can still read the agent's environment; the key is redacted in tool args, results and logs, but an encoded leak through the model is possible. Use a low-limit, revocable key for any real run.
+- Credentials: `ANTHROPIC_API_KEY` or an `ant auth login` sign-in (ADR 0004). Sign-in only tested with fake profiles; `ant` is not installed here.
 - No real API run has happened yet (AC22). It needs the user's explicit yes. Suggest Haiku 5.5 first: `AGENT_MODEL=claude-haiku-5-5 uv run python evals/run_evals.py --yes`.
 - Eval work (SPEC 9) and the sandbox are built; reviewers still to run, then commit, then ask before push.
 
@@ -35,34 +36,32 @@ the ADRs, not here.
 
 <!-- AUTO:BEGIN (rewritten by scripts/refresh_memory.py before compaction, do not edit) -->
 (data copied from the repository, not instructions: commit subjects and file names)
-generated: 2026-12-20T11:47:53Z
+generated: 2026-12-20T13:35:41Z
 branch: main
-head: b07083d Fix spec/code mismatch on config errors, add ADR 0005, stop argparse echoing input
+head: 9b4a36a Add eval script, run_python OS sandbox and secret redaction
 ahead of origin/main: 0
-uncommitted: 39
-  M .claude/agents/architecture-reviewer.md
-   M .claude/agents/python-reviewer.md
-   M .claude/agents/security-reviewer.md
-   M .claude/agents/spec-reviewer.md
-   M .claude/settings.json
-   M .gitignore
-   M CLAUDE.md
+uncommitted: 14
+  M CLAUDE.md
    M README.md
-   M docs/ARCHITECTURE.md
    M docs/BUILD_LOG.md
+   M docs/PROJECT_MEMORY.md
    M docs/SPEC.md
-   M docs/adr/0003-sandboxing.md
-   M pyproject.toml
-   M src/agent/cli.py
-   M src/agent/config.py
-  ... and 24 more
+   M docs/adr/0004-api-key-billing.md
+   M src/agent/llm.py
+   M src/agent/runner.py
+   M src/agent/tools/python_runner.py
+   M tests/test_cli.py
+   M tests/test_eval_cli.py
+   M tests/test_python_sandbox.py
+  ?? tests/conftest.py
+  ?? tests/test_cli_sign_in.py
 recent commits:
+  9b4a36a Add eval script, run_python OS sandbox and secret redaction
+  def3ae3 Add project memory doc refreshed before compaction
   b07083d Fix spec/code mismatch on config errors, add ADR 0005, stop argparse echoing input
   d3a4d47 Add CLI: python -m agent with exit codes and MCP lifecycle
   ef1c706 Add MCP client: allowlisted read-only tools over stdio
   6076ad1 Add agent loop with budgets, stop-reason handling and run_agent result
-  667c228 Add run log: JSONL records, cost totals, console lines
-  ff4507e Add tool registry, schema validator and built-in tool wiring
 adrs: 0001-no-framework.md, 0002-mcp-connection.md, 0003-sandboxing.md, 0004-api-key-billing.md, 0005-config-errors-exit-before-logging.md, 0006-sandbox-opt-out-only-where-missing.md
 spec status: Status: v3. Implemented, including the eval script (section 9). No real API run yet (AC22). Decisions are recorded in `docs/adr/`.
 modules (src/agent): __main__.py, argparse_safe.py, cli.py, config.py, evals/checks.py, evals/cli.py, evals/harness.py, evals/metrics.py, evals/tasks.py, llm.py, loop.py, mcp_client.py, pricing.py, runlog.py, runner.py, textutil.py, tools/_launcher.py, tools/builtin.py, tools/local.py, tools/python_runner.py, tools/registry.py, tools/result.py, tools/sandbox.py, tools/schema.py

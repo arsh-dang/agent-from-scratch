@@ -32,9 +32,11 @@ Built and tested (all offline, no API key needed):
 
 - Eval script: `uv run python evals/run_evals.py` runs 10 tasks and reports pass rate, steps, cost and latency. A real run needs `--yes`.
 
+Credentials: `ANTHROPIC_API_KEY`, or sign in once with `ant auth login` (short-lived token for one workspace, no key in the environment).
+
 Still to do: a first real run against the API (each run costs money, so it needs your say-so).
 
-The full requirements and 24 acceptance criteria are in [docs/SPEC.md](docs/SPEC.md).
+The full requirements and 25 acceptance criteria are in [docs/SPEC.md](docs/SPEC.md).
 
 ## Design in brief
 

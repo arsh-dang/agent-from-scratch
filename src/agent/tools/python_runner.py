@@ -152,7 +152,14 @@ def default_denied_paths() -> list[Path]:
     """Files and folders `run_python` code may not read: credentials under the real home, and the
     repository's own `.env` files (the usual place for `ANTHROPIC_API_KEY`)."""
     home = Path.home()
-    return [home / name for name in SECRET_HOME_DIRS] + [REPO_ROOT / n for n in REPO_SECRET_FILES]
+    paths = [home / name for name in SECRET_HOME_DIRS] + [REPO_ROOT / n for n in REPO_SECRET_FILES]
+    # Sign-in files the SDK reads: the config folder (default is under .config, covered above) and
+    # a workload-identity token file. A profile's own `credentials_path` override is not covered.
+    for name in ("ANTHROPIC_CONFIG_DIR", "ANTHROPIC_IDENTITY_TOKEN_FILE"):
+        value = os.environ.get(name)
+        if value:
+            paths.append(Path(value).expanduser().resolve())
+    return paths
 
 
 def _real(path: Path) -> str:

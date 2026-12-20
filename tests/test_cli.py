@@ -612,3 +612,13 @@ def test_without_the_sandbox_and_without_the_opt_out_run_python_refuses(
     call = next(r for r in result.log_rows() if r["type"] == "tool_call")
     assert call["is_error"] is True and "sandboxed" not in call
     assert "WITHOUT the OS sandbox" not in result.err
+
+
+def test_without_any_credentials_the_cli_exits_2_naming_both_ways_and_writes_no_log(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "ws").mkdir()
+    result, _ = run_cli(tmp_path, ["go", *ws(tmp_path)], use_fake=False, env={})
+    assert result.code == 2
+    assert "ANTHROPIC_API_KEY" in result.err and "ant auth login" in result.err
+    assert not (tmp_path / "logs").exists()

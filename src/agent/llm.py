@@ -7,6 +7,7 @@ visible to the logger.
 
 import asyncio
 import math
+import os
 import random
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -14,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol, cast
 
 import anthropic
+from anthropic.lib.credentials import default_credentials
 
 from agent.config import Config, ConfigError
 from agent.pricing import Usage
@@ -90,12 +92,41 @@ def backoff_delay(attempt: int, retry_after: float, rand: Callable[[float, float
     return max(retry_after, rand(0.0, upper))
 
 
+NO_CREDENTIALS = (
+    "no credentials: set ANTHROPIC_API_KEY, or sign in with `ant auth login` "
+    "(a short-lived token for one workspace)"
+)
+
+
 def make_client(config: Config, env: Mapping[str, str]) -> anthropic.AsyncAnthropic:
-    """The SDK client: retries off (ours are logged), per-request timeout from config."""
+    """The SDK client: retries off (ours are logged), per-request timeout from config.
+
+    Credentials, first match wins: `ANTHROPIC_API_KEY` in `env`, then whatever the SDK finds for
+    a CLI sign-in (a profile under `~/.config/anthropic/`, or `ANTHROPIC_CONFIG_DIR`) or in
+    `ANTHROPIC_AUTH_TOKEN`. The SDK reads those from the process environment, so the sign-in
+    path is used only when `env` is `os.environ`: a caller-built mapping never borrows ambient
+    credentials. Resolving a sign-in may refresh an expired token over the network, bounded by the
+    SDK's own timeout rather than `api_timeout_s`.
+    Nothing is read from a credential file here, and no error text from the SDK is passed on:
+    it can quote file contents.
+    """
     api_key = env.get("ANTHROPIC_API_KEY")
-    if not api_key:
-        raise ConfigError("ANTHROPIC_API_KEY is not set")
-    return anthropic.AsyncAnthropic(api_key=api_key, max_retries=0, timeout=config.api_timeout_s)
+    if api_key:
+        return anthropic.AsyncAnthropic(
+            api_key=api_key, max_retries=0, timeout=config.api_timeout_s
+        )
+    if env is not os.environ:
+        raise ConfigError(NO_CREDENTIALS)
+    try:
+        found = default_credentials()
+        if found is None:
+            raise ConfigError(NO_CREDENTIALS)
+        found.provider()  # read (refresh if expired) now, so a bad sign-in fails here
+        return anthropic.AsyncAnthropic(max_retries=0, timeout=config.api_timeout_s)
+    except ConfigError:
+        raise
+    except Exception:  # noqa: BLE001 - a broken profile: say so, never echo the SDK's text
+        raise ConfigError(NO_CREDENTIALS + " (the saved sign-in could not be used)") from None
 
 
 def make_llm(config: Config, env: Mapping[str, str]) -> "LLMClient":

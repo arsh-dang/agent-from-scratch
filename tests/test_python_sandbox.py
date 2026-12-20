@@ -339,3 +339,61 @@ async def test_the_keychain_cannot_be_read_through_the_security_tool(
         assert "probe-secret-value" not in result.text
     finally:
         subprocess.run(["security", "delete-keychain", str(keychain)], capture_output=True)
+
+
+async def test_the_sign_in_folder_is_hidden_from_run_python(
+    workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`ant auth login` keeps an access token and a refresh token under the config folder."""
+    folder = tmp_path / "custom-anthropic-config"
+    (folder / "credentials").mkdir(parents=True)
+    (folder / "credentials" / "default.json").write_text('{"access_token": "tok-on-disk"}')
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(folder))
+    code = f"print(open({str(folder / 'credentials' / 'default.json')!r}).read())"
+    result = await run_python(workspace, code)
+    assert "tok-on-disk" not in result.text and "PermissionError" in result.text
+
+
+async def test_the_default_sign_in_folder_is_on_the_deny_list(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from agent.tools.python_runner import default_denied_paths
+
+    monkeypatch.delenv("ANTHROPIC_CONFIG_DIR", raising=False)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    assert tmp_path / ".config" in default_denied_paths()  # holds .config/anthropic
+
+
+async def test_an_identity_token_file_from_the_environment_is_hidden(
+    workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token_file = tmp_path / "identity.jwt"
+    token_file.write_text("eyJ-identity-on-disk")
+    monkeypatch.setenv("ANTHROPIC_IDENTITY_TOKEN_FILE", str(token_file))
+    result = await run_python(workspace, f"print(open({str(token_file)!r}).read())")
+    assert "eyJ-identity-on-disk" not in result.text and "PermissionError" in result.text
+
+
+async def test_a_relative_config_dir_is_resolved_before_it_is_denied(
+    workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent.tools.python_runner import default_denied_paths
+
+    (tmp_path / "rel-config").mkdir()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", "rel-config")
+    assert (tmp_path / "rel-config").resolve() in [p.resolve() for p in default_denied_paths()]
+    assert all(p.is_absolute() for p in default_denied_paths())
+
+
+async def test_the_default_sign_in_folder_cannot_be_read(
+    workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "fakehome"
+    creds = home / ".config" / "anthropic" / "credentials"
+    creds.mkdir(parents=True)
+    (creds / "default.json").write_text('{"refresh_token": "ref-on-disk"}')
+    monkeypatch.delenv("ANTHROPIC_CONFIG_DIR", raising=False)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    result = await run_python(workspace, f"print(open({str(creds / 'default.json')!r}).read())")
+    assert "ref-on-disk" not in result.text and "PermissionError" in result.text
