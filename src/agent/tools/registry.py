@@ -7,13 +7,15 @@ every way it can fail, stays behind this module: validation, timeout, truncation
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from agent.tools.result import ToolResult, error, truncate
 from agent.tools.schema import validate
 
+MIN_SECRET_CHARS = 8
+REDACTED = "[REDACTED]"
 MARKER_ALLOWANCE = 80  # a tool that already truncated itself may exceed the cap by its marker
 MAX_ERROR_CHARS = 200
 MAX_NAME_CHARS = 100
@@ -60,7 +62,10 @@ class Registry:
         max_result_chars: int,
         default_timeout_s: float,
         clock: Callable[[], float] = time.monotonic,
+        secrets: Sequence[str] = (),
     ) -> None:
+        # Values of API keys and tokens. Too short a value would match ordinary text.
+        self._secrets = tuple(s for s in secrets if len(s) >= MIN_SECRET_CHARS)
         self._max_chars = max_result_chars
         self._default_timeout_s = default_timeout_s
         self._clock = clock
@@ -93,6 +98,9 @@ class Registry:
             valid = ", ".join(self._tools) or "none"
             result = error(f"unknown tool {name[:MAX_NAME_CHARS]!r}. Valid tools: {valid}")
             return self._outcome(name, "unknown", result, started, self._max_chars)
+        if self._holds_secret(arguments):
+            result = error("arguments contain a secret value, so the call was not made")
+            return self._outcome(name, tool.source, result, started, self._max_chars)
         run_result = await self._run(tool, arguments)
         cap = tool.max_chars or self._max_chars
         return self._outcome(name, tool.source, run_result, started, cap)
@@ -124,12 +132,25 @@ class Registry:
             return error(f"tool {tool.name!r} returned an invalid result")
         return result
 
+    def _holds_secret(self, value: Any) -> bool:
+        if not self._secrets:
+            return False
+        if isinstance(value, str):
+            return any(secret in value for secret in self._secrets)
+        if isinstance(value, Mapping):
+            return any(self._holds_secret(k) or self._holds_secret(v) for k, v in value.items())
+        if isinstance(value, list | tuple):
+            return any(self._holds_secret(item) for item in value)
+        return False
+
     def _outcome(
         self, name: str, source: str, result: ToolResult, started: float, cap: int
     ) -> ToolOutcome:
         text = result.text
+        for secret in self._secrets:
+            text = text.replace(secret, REDACTED)
         if len(text) > cap + MARKER_ALLOWANCE:
             text = truncate(text, cap)
-        final = ToolResult(text, result.is_error)
+        final = ToolResult(text, result.is_error, result.sandboxed)
         duration_ms = (self._clock() - started) * 1000
         return ToolOutcome(name[:MAX_NAME_CHARS], source, final, duration_ms, len(text))

@@ -36,6 +36,7 @@ def local_tools(config: Config) -> list[ToolSpec]:
             args["code"],
             timeout_s=config.python_timeout_s,
             max_chars=config.max_result_chars,
+            allow_unsandboxed=config.allow_unsandboxed_python,
         )
 
     return [

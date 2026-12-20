@@ -18,10 +18,11 @@ secrets/
 logs/
 workspace/
 ws/
-evals/results/
 
 # Claude Code local settings
 .claude/settings.local.json
 
 # OS
 .DS_Store
+evals/results/*
+!evals/results/.gitkeep

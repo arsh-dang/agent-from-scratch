@@ -11,6 +11,7 @@ class ToolResult:
 
     text: str
     is_error: bool = False
+    sandboxed: bool | None = None  # run_python only: did it run under the OS sandbox?
 
 
 def error(message: str) -> ToolResult:

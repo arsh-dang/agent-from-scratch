@@ -114,7 +114,10 @@ async def test_environment_is_minimal_and_has_no_secrets(
     assert "GITHUB_TOKEN" not in result.text
     names = set(ast.literal_eval(result.text.split("--- stdout ---")[1].split("---")[0].strip()))
     # __PYVENV_LAUNCHER__ and __CF_USER_TEXT_ENCODING are added by macOS/Python, not by us
-    allowed = {"PATH", "LANG", "HOME", "LC_CTYPE", "__PYVENV_LAUNCHER__", "__CF_USER_TEXT_ENCODING"}
+    allowed = {
+        "PATH", "LANG", "HOME", "TMPDIR", "LC_CTYPE",
+        "__PYVENV_LAUNCHER__", "__CF_USER_TEXT_ENCODING",
+    }  # fmt: skip
     assert names <= allowed
     assert {"PATH", "HOME"} <= names
 

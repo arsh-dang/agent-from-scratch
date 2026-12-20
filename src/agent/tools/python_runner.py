@@ -1,7 +1,11 @@
 """run_python: run model-written code in a restricted subprocess (ADR 0003).
 
-This is a guard against mistakes and runaway code, not a security boundary. It does not block
-network access or reads outside the workspace by absolute path.
+On macOS the child runs under `sandbox-exec`: no network, writes only in the workspace and the
+scratch folder, and a few secret folders cannot be read. That stops a prompt injection from
+sending the API key out over the network. It is still not a security boundary: other files stay
+readable, and the child can read the agent's own environment. Where `sandbox-exec` is missing the
+code is not run unless the user opted in (`AGENT_ALLOW_UNSANDBOXED_PYTHON`), and the opt-in never
+switches off a sandbox that exists.
 """
 
 import asyncio
@@ -12,11 +16,35 @@ import shutil
 import signal
 import sys
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 
 from agent.tools.result import DEFAULT_MAX_CHARS, ToolResult, error, truncate
 
 LAUNCHER = Path(__file__).with_name("_launcher.py")
+SANDBOX_EXEC = Path("/usr/bin/sandbox-exec")
+# Folders under the real home that hold credentials. Reads are denied there.
+SECRET_HOME_DIRS = (
+    ".ssh", ".aws", ".gnupg", ".config", ".claude", ".netrc", ".docker", ".kube",
+    ".env", ".env.local", ".npmrc", ".pypirc", ".git-credentials", ".gitconfig",
+    ".zsh_history", ".bash_history", ".python_history", "Library/Keychains",
+    ".zshenv", ".zprofile", ".zshrc", ".bash_profile", ".bashrc", ".profile", ".terraform.d",
+)  # fmt: skip
+REPO_ROOT = Path(__file__).resolve().parents[3]
+REPO_SECRET_FILES = (".env", ".env.local")
+# Keychain services: without this `security find-generic-password` reads the login keychain.
+_DENIED_MACH_SERVICES = (
+    "com.apple.SecurityServer",
+    "com.apple.securityd",
+    "com.apple.secd",
+    "com.apple.security.agent",
+)
+_DEVICE_WRITES = ("/dev/null", "/dev/dtracehelper", "/dev/tty", "/dev/stdout", "/dev/stderr")
+NO_SANDBOX_MESSAGE = (
+    "run_python is disabled: the OS sandbox (sandbox-exec) is not available here, and running "
+    "model-written code without it could leak secrets. Set AGENT_ALLOW_UNSANDBOXED_PYTHON=true "
+    "to run it anyway on this machine."
+)
 READ_CHUNK = 65_536
 DRAIN_GRACE_S = 1.0
 POLL_S = 0.02
@@ -28,6 +56,8 @@ async def run_python(
     *,
     timeout_s: float = 10,
     max_chars: int = DEFAULT_MAX_CHARS,
+    deny_read: Sequence[Path] = (),
+    allow_unsandboxed: bool = False,
 ) -> ToolResult:
     """Run `code` with the workspace as cwd. Never raises; failures are error results."""
     if not code.strip():
@@ -36,6 +66,10 @@ async def run_python(
         return error("timeout must be a finite number greater than 0")
     if not workspace.is_dir():
         return error("workspace directory not found")
+    # The flag only matters where the sandbox is missing: it never turns a working one off.
+    use_sandbox = SANDBOX_EXEC.is_file()
+    if not use_sandbox and not allow_unsandboxed:
+        return error(NO_SANDBOX_MESSAGE)
 
     try:
         scratch = Path(tempfile.mkdtemp(prefix="agent-py-"))  # outside the workspace
@@ -50,10 +84,18 @@ async def run_python(
             code_file.write_text(code, encoding="utf-8")
         except (OSError, UnicodeEncodeError) as exc:
             return error(f"could not write the code file: {type(exc).__name__}")
-        env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": str(scratch)}
+        env = {
+            "PATH": "/usr/bin:/bin",
+            "LANG": "C.UTF-8",
+            "HOME": str(scratch),
+            "TMPDIR": str(scratch),
+        }
+        wrapper = _sandbox_prefix(workspace, scratch, deny_read) if use_sandbox else []
         try:
             proc = await asyncio.create_subprocess_exec(
+                *wrapper,
                 sys.executable,
+                "-B",  # no .pyc writes: the sandbox allows writes only in the workspace and scratch
                 "-I",
                 "-X",
                 "utf8",
@@ -93,7 +135,9 @@ async def run_python(
         killed = True
         await _await_exit(proc)
         await asyncio.wait(readers, timeout=DRAIN_GRACE_S)
-        return _format(proc.returncode, out, err, timed_out, exceeded, timeout_s, max_chars)
+        return _format(
+            proc.returncode, out, err, timed_out, exceeded, timeout_s, max_chars, use_sandbox
+        )
     finally:
         if proc is not None:
             if not killed:  # cancelled or failed before the normal kill; never kill twice
@@ -102,6 +146,54 @@ async def run_python(
         for reader in readers:
             reader.cancel()
         _remove_tree(scratch)
+
+
+def default_denied_paths() -> list[Path]:
+    """Files and folders `run_python` code may not read: credentials under the real home, and the
+    repository's own `.env` files (the usual place for `ANTHROPIC_API_KEY`)."""
+    home = Path.home()
+    return [home / name for name in SECRET_HOME_DIRS] + [REPO_ROOT / n for n in REPO_SECRET_FILES]
+
+
+def _real(path: Path) -> str:
+    return os.path.realpath(path)
+
+
+def _sandbox_prefix(workspace: Path, scratch: Path, deny_read: Sequence[Path]) -> list[str]:
+    """`sandbox-exec` arguments that run the next command with no network and limited writes.
+
+    Paths are passed as `-D` parameters, never pasted into the profile, so a path cannot inject
+    profile syntax. Later rules win in the profile, so the workspace and scratch folder are
+    allowed again after the read denials (a workspace may sit inside a denied folder).
+    """
+    denied = [_real(p) for p in [*default_denied_paths(), *deny_read]]
+    params = {"WS": _real(workspace), "SCRATCH": _real(scratch)}
+    rules = [
+        "(version 1)",
+        "(allow default)",
+        "(deny network*)",
+        "(deny mach-lookup "
+        + " ".join(f'(global-name "{n}")' for n in _DENIED_MACH_SERVICES)
+        + ")",
+        "(deny file-write* (require-not (require-any "
+        '(subpath (param "WS")) (subpath (param "SCRATCH")) '
+        + " ".join(f'(literal "{device}")' for device in _DEVICE_WRITES)
+        + ")))",
+    ]
+    for index, path in enumerate(denied):
+        params[f"DENY{index}"] = path
+        rules.append(f'(deny file-read* (subpath (param "DENY{index}")))')
+    rules.append('(allow file-read* (subpath (param "WS")) (subpath (param "SCRATCH")))')
+    # Later rules win, so a denied path that lies inside the workspace (the repo's .env when the
+    # workspace is the repo root) must be denied again after the workspace was allowed.
+    roots = [Path(params["WS"]), Path(params["SCRATCH"])]
+    for index, path in enumerate(denied):
+        if any(Path(path).is_relative_to(root) for root in roots):
+            rules.append(f'(deny file-read* (subpath (param "DENY{index}")))')
+    command = [str(SANDBOX_EXEC)]
+    for name, value in params.items():
+        command += ["-D", f"{name}={value}"]
+    return [*command, "-p", "\n".join(rules)]
 
 
 async def _drain(
@@ -161,6 +253,7 @@ def _format(
     exceeded: bool,
     timeout_s: float,
     max_chars: int,
+    sandboxed: bool,
 ) -> ToolResult:
     lines = []
     if timed_out:
@@ -172,4 +265,4 @@ def _format(
         text = truncate(data.decode("utf-8", errors="replace"), max_chars)
         lines += [f"--- {label} ---", text]
     failed = timed_out or exceeded or returncode != 0
-    return ToolResult("\n".join(lines), is_error=failed)
+    return ToolResult("\n".join(lines), is_error=failed, sandboxed=sandboxed)

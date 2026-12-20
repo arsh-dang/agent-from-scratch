@@ -8,49 +8,25 @@ client, and maps the final status to an exit code. Exit codes: 0 done, 1 any oth
 import argparse
 import asyncio
 import os
-import re
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import NoReturn, TextIO
+from typing import TextIO
 
-from agent.config import Config, ConfigError, load_config
+from agent.argparse_safe import SafeParser, UsageError
+from agent.config import ConfigError, load_config
 from agent.llm import make_llm
-from agent.loop import LLM, RunResult, run_agent
-from agent.mcp_client import McpClient, McpStartError
+from agent.loop import LLM, RunResult
 from agent.runlog import RunLog
+from agent.runner import build_registry, run_task, secrets_from_env
 from agent.textutil import escape_control
-from agent.tools.builtin import local_tools
-from agent.tools.registry import Registry
 
 MAX_TASK_CHARS = 50_000
 EXIT_DONE, EXIT_FAILED, EXIT_USAGE, EXIT_INTERRUPTED = 0, 1, 2, 130
 
 
-class _UsageError(Exception):
-    pass
-
-
-# argparse puts what the user typed into many of its messages (an unknown flag, a bad value,
-# `ignored explicit argument 'X'`). A mistyped `--api-key=...` must not reach the terminal or a
-# shared log, so only these two fixed shapes are shown. Their only variable parts come from the
-# parser's own option and argument names, never from the input. Everything else is generic.
-_SAFE_USAGE_ERRORS = (
-    re.compile(r"the following arguments are required: [a-z, ]+"),
-    re.compile(r"argument --?[a-z-]+: expected one argument"),
-)
-GENERIC_USAGE_ERROR = "invalid command line (details not shown, in case an argument holds a secret)"
-
-
-class _Parser(argparse.ArgumentParser):
-    def error(self, message: str) -> NoReturn:
-        if not any(pattern.fullmatch(message) for pattern in _SAFE_USAGE_ERRORS):
-            message = GENERIC_USAGE_ERROR
-        raise _UsageError(message)
-
-
 def _parser() -> argparse.ArgumentParser:
-    parser = _Parser(prog="agent", description="A small tool-calling agent.", allow_abbrev=False)
+    parser = SafeParser(prog="agent", description="A small tool-calling agent.")
     parser.add_argument("task", help="what the agent should do")
     parser.add_argument("--workspace", type=Path, help="folder the file tools may touch")
     parser.add_argument("--model", help="model name (default claude-sonnet-5-5)")
@@ -79,7 +55,7 @@ def main(
 
     try:
         args = _parser().parse_args(argv)
-    except _UsageError as exc:
+    except UsageError as exc:
         return fail(str(exc))
     except SystemExit as exc:  # --help
         return exc.code if isinstance(exc.code, int) else EXIT_DONE
@@ -109,41 +85,19 @@ def main(
     except OSError:
         return fail("cannot create the workspace folder")
 
-    registry = Registry(
-        max_result_chars=config.max_result_chars, default_timeout_s=config.tool_timeout_s
-    )
-    for spec in local_tools(config):
-        registry.register(spec)
-    log = RunLog(config, task, console=err)
+    secret_values = secrets_from_env(config, environment)
+    registry = build_registry(config, secret_values)
+    log = RunLog(config, task, console=err, redact=secret_values)
     try:
-        result = asyncio.run(_run(task, config, environment, llm, registry, log))
+        result = asyncio.run(
+            run_task(task, config=config, env=environment, llm=llm, registry=registry, log=log)
+        )
     except KeyboardInterrupt:  # Ctrl-C before the loop took over, for example during MCP startup
         result = RunResult.from_summary(log.end("interrupted", "user_interrupt"), None)
     except Exception as exc:  # noqa: BLE001 - a bug in setup must still end the run cleanly
         log.warn(f"unexpected {type(exc).__name__} while setting up the run")  # type name only
         result = RunResult.from_summary(log.end("error", "internal_error"), None)
     return _report(result, log, out, err)
-
-
-async def _run(
-    task: str,
-    config: Config,
-    env: Mapping[str, str],
-    llm: LLM,
-    registry: Registry,
-    log: RunLog,
-) -> RunResult:
-    log.start()  # before MCP, so startup warnings land after `run_start`
-    if not config.mcp_command:
-        return await run_agent(task, config=config, llm=llm, registry=registry, log=log)
-    local_names = {spec.name for spec in local_tools(config)}
-    try:
-        async with McpClient(config, env, local_names, log.warn) as mcp:
-            for spec in mcp.tool_specs():
-                registry.register(spec)
-            return await run_agent(task, config=config, llm=llm, registry=registry, log=log)
-    except McpStartError as exc:
-        return RunResult.from_summary(log.end("error", exc.reason, 0), None)
 
 
 def _report(result: RunResult, log: RunLog, out: TextIO, err: TextIO) -> int:

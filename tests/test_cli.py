@@ -428,7 +428,7 @@ def test_an_exception_during_mcp_setup_is_internal_error_with_one_run_end(
     def explode(self: Any) -> Any:
         raise RuntimeError("sk-ant-secret-from-setup")
 
-    monkeypatch.setattr("agent.cli.McpClient.tool_specs", explode)
+    monkeypatch.setattr("agent.runner.McpClient.tool_specs", explode)
     result, llm = run_cli(tmp_path, ["hi", *ws(tmp_path)], [reply([text("never")])], env=mcp_env())
     assert result.code == 1 and llm is not None and llm.calls == []
     assert result.kinds().count("run_end") == 1
@@ -520,3 +520,95 @@ def test_a_real_ctrl_c_during_mcp_startup_exits_130_and_leaves_no_server_behind(
         os.kill(server_pid, signal.SIGKILL)
         raise AssertionError("the MCP server process was left running")
     assert "Traceback" not in err
+
+
+# --- secrets never travel (AC24) ----------------------------------------------
+
+KEY = "sk-ant-api03-test-key-0123456789"
+
+
+def test_a_key_found_in_a_file_is_hidden_from_the_model_the_log_and_the_answer(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "ws").mkdir()
+    (tmp_path / "ws" / "notes.txt").write_text(f"the key is {KEY}")
+    script = [
+        reply([tool_use("tu_1", "read_file", path="notes.txt")], "tool_use"),
+        reply([text("done")]),
+    ]
+    result, llm = run_cli(
+        tmp_path, ["read it", *ws(tmp_path)], script, env={"ANTHROPIC_API_KEY": KEY}
+    )
+    assert result.code == 0
+    assert llm is not None
+    sent = json.dumps(llm.calls[1]["messages"], default=lambda o: getattr(o, "__dict__", str(o)))
+    assert KEY not in sent and "[REDACTED]" in sent
+    for path in (tmp_path / "logs").glob("*"):
+        assert KEY not in path.read_text()
+
+
+def test_a_key_in_tool_arguments_is_refused_and_not_logged(tmp_path: Path) -> None:
+    (tmp_path / "ws").mkdir()
+    script = [
+        reply([tool_use("tu_1", "read_file", path=KEY)], "tool_use"),
+        reply([text("done")]),
+    ]
+    result, _ = run_cli(tmp_path, ["go", *ws(tmp_path)], script, env={"ANTHROPIC_API_KEY": KEY})
+    row = next(r for r in result.log_rows() if r["type"] == "tool_call")
+    assert row["is_error"] is True
+    for path in (tmp_path / "logs").glob("*"):
+        assert KEY not in path.read_text()
+
+
+def test_the_task_text_is_redacted_in_the_log_too(tmp_path: Path) -> None:
+    (tmp_path / "ws").mkdir()
+    result, _ = run_cli(
+        tmp_path, [f"my key is {KEY}", *ws(tmp_path)], [reply([text("ok")])],
+        env={"ANTHROPIC_API_KEY": KEY},
+    )  # fmt: skip
+    assert result.code == 0
+    for path in (tmp_path / "logs").glob("*"):
+        assert KEY not in path.read_text()
+
+
+def test_mcp_env_values_count_as_secrets_too(tmp_path: Path) -> None:
+    from agent.config import load_config
+    from agent.runner import secrets_from_env
+
+    config = load_config({"AGENT_MCP_ENV": "GITHUB_TOKEN"}, {"workspace": tmp_path})
+    env = {"ANTHROPIC_API_KEY": KEY, "GITHUB_TOKEN": "ghp_0123456789abcdef", "OTHER": "zzzzzzzzzz"}
+    assert set(secrets_from_env(config, env)) == {KEY, "ghp_0123456789abcdef"}
+    assert secrets_from_env(config, {}) == []
+
+
+def test_the_cli_run_with_the_opt_out_warns_on_stderr_and_logs_sandboxed_false(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("agent.tools.python_runner.SANDBOX_EXEC", Path("/nonexistent/sandbox-exec"))
+    (tmp_path / "ws").mkdir()
+    script = [
+        reply([tool_use("tu_1", "run_python", code="print(41 + 1)")], "tool_use"),
+        reply([text("42")]),
+    ]
+    result, _ = run_cli(
+        tmp_path, ["go", *ws(tmp_path)], script, env={"AGENT_ALLOW_UNSANDBOXED_PYTHON": "true"}
+    )
+    assert result.code == 0
+    assert "WITHOUT the OS sandbox" in result.err
+    call = next(r for r in result.log_rows() if r["type"] == "tool_call")
+    assert call["sandboxed"] is False
+
+
+def test_without_the_sandbox_and_without_the_opt_out_run_python_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("agent.tools.python_runner.SANDBOX_EXEC", Path("/nonexistent/sandbox-exec"))
+    (tmp_path / "ws").mkdir()
+    script = [
+        reply([tool_use("tu_1", "run_python", code="print(1)")], "tool_use"),
+        reply([text("could not")]),
+    ]
+    result, _ = run_cli(tmp_path, ["go", *ws(tmp_path)], script)
+    call = next(r for r in result.log_rows() if r["type"] == "tool_call")
+    assert call["is_error"] is True and "sandboxed" not in call
+    assert "WITHOUT the OS sandbox" not in result.err

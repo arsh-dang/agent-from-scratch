@@ -4,7 +4,7 @@ A minimal tool-calling AI agent in Python, built on the Anthropic SDK directly. 
 
 The loop is small enough to read in one sitting: send messages, run the tools the model asks for, return the results, and repeat until the model answers or a limit is hit. Every step is logged with tokens and cost, and an eval script measures pass rate, steps, cost and latency.
 
-> **Status: work in progress.** The agent, its tools, the MCP client and the CLI are built and tested with fakes (no network). The eval script is not built yet, and the agent has not yet been run against the real API. See [Status](#status).
+> **Status: work in progress.** The agent, its tools, the MCP client and the CLI are built and tested with fakes (no network). The eval script is built too. The agent has not yet been run against the real API. See [Status](#status).
 
 ## Why this exists
 
@@ -20,7 +20,7 @@ Most agent tutorials hide the interesting parts inside a framework. This project
 Built and tested (all offline, no API key needed):
 
 - `read_file` and `list_dir` with a workspace path guard: blocks `..`, absolute paths, symlinks pointing out, FIFOs, binary files and oversized files.
-- `run_python` in a restricted subprocess with resource limits, a time limit and process-group cleanup. It is a guard, not a security boundary.
+- `run_python` in a restricted subprocess with resource limits, a time limit and process-group cleanup. On macOS it also runs under `sandbox-exec`: no network and no writes outside the workspace. It is a guard, not a full security boundary.
 - Configuration: defaults, then environment variables, then command-line options, with strict validation.
 - Pricing: per-model cost math for Claude Sonnet 5.5 and Claude Haiku 5.5, including Haiku's higher tier above 100,000 prompt tokens.
 - API client with retries and exponential backoff with jitter.
@@ -30,9 +30,11 @@ Built and tested (all offline, no API key needed):
 - MCP client for [mcp-github-tools](https://github.com/arsh-dang/mcp-github-tools): read-only allowlist plus `readOnlyHint`.
 - CLI: `python -m agent "<task>" --workspace DIR`.
 
-Still to do: the eval script with 10 tasks, and a first real run against the API (each run costs money, so it needs your say-so).
+- Eval script: `uv run python evals/run_evals.py` runs 10 tasks and reports pass rate, steps, cost and latency. A real run needs `--yes`.
 
-The full requirements and 22 acceptance criteria are in [docs/SPEC.md](docs/SPEC.md).
+Still to do: a first real run against the API (each run costs money, so it needs your say-so).
+
+The full requirements and 24 acceptance criteria are in [docs/SPEC.md](docs/SPEC.md).
 
 ## Design in brief
 
@@ -40,7 +42,7 @@ The full requirements and 22 acceptance criteria are in [docs/SPEC.md](docs/SPEC
 | --- | --- | --- |
 | Framework | None. Anthropic SDK called directly, SDK retries turned off so every attempt is logged | [ADR 0001](docs/adr/0001-no-framework.md) |
 | MCP | stdio subprocess, official `mcp` client, allowlisted tools that also carry `readOnlyHint` | [ADR 0002](docs/adr/0002-mcp-connection.md) |
-| Sandbox | Path guard for file tools, restricted subprocess for `run_python` | [ADR 0003](docs/adr/0003-sandboxing.md) |
+| Sandbox | Path guard for file tools, restricted subprocess plus macOS `sandbox-exec` for `run_python` | [ADR 0003](docs/adr/0003-sandboxing.md), [ADR 0006](docs/adr/0006-sandbox-opt-out-only-where-missing.md) |
 | Billing | Anthropic API key, per token. No subscription backend | [ADR 0004](docs/adr/0004-api-key-billing.md) |
 | Config errors | Exit code 2 before any log is created | [ADR 0005](docs/adr/0005-config-errors-exit-before-logging.md) |
 | Model | `claude-sonnet-5-5` by default, configurable | [SPEC](docs/SPEC.md) |
@@ -90,6 +92,7 @@ Settings come from defaults, then `AGENT_*` environment variables, then command-
 | `AGENT_MAX_RUN_S` | 600 | Wall-clock cap for a run |
 | `AGENT_TOOL_TIMEOUT_S` | 30 | Per-tool timeout |
 | `AGENT_PYTHON_TIMEOUT_S` | 10 | `run_python` timeout |
+| `AGENT_ALLOW_UNSANDBOXED_PYTHON` | false | allow `run_python` where `sandbox-exec` is missing (no sandbox then, with a warning). No effect on a Mac |
 | `AGENT_EFFORT` | `medium` | `low`, `medium`, `high`, `xhigh` or `max` |
 | `AGENT_THINKING` | `auto` | `auto`, `between_tools` or `adaptive` |
 | `AGENT_MCP_COMMAND` | empty | Command that starts the MCP server. Empty disables MCP |
@@ -118,7 +121,7 @@ The project is built with Claude Code, test first. For each feature, the failing
 
 ## Security notes
 
-- `run_python` is not a security boundary. Code inside it can use the network, read or write outside the workspace by absolute path, and read the agent's own environment, including `ANTHROPIC_API_KEY`, through `ps` or `/proc`. Do not run it on a machine or account where that key matters without a container. Run the agent in a throwaway account or container if the tasks are not trusted. Details: [ADR 0003](docs/adr/0003-sandboxing.md).
+- `run_python` is not a full security boundary. On macOS it runs with no network and no writes outside the workspace, which stops injected code from sending your API key out directly, and the key is redacted from tool arguments, results and logs. But the code can still read the agent's environment and most files, and could leak a key through the model by encoding it. Without `sandbox-exec` (Linux) it refuses to run unless you set `AGENT_ALLOW_UNSANDBOXED_PYTHON=true`, and then it warns on every run. Use an API key with a low spend limit that you can revoke, and a container or throwaway account for untrusted tasks. Details: [ADR 0003](docs/adr/0003-sandboxing.md).
 - MCP tool descriptions and results are untrusted text. The read-only allowlist limits what an injected instruction could do.
 - To report a security issue, open a GitHub issue without exploit details, or contact the owner through their GitHub profile.
 

@@ -1,6 +1,6 @@
 # SPEC: Minimal tool-calling agent
 
-Status: v2. Implemented except the eval script (section 9). Decisions are recorded in `docs/adr/`.
+Status: v3. Implemented, including the eval script (section 9). No real API run yet (AC22). Decisions are recorded in `docs/adr/`.
 
 ## 1. Goals
 
@@ -17,7 +17,7 @@ Status: v2. Implemented except the eval script (section 9). Decisions are record
 - No streaming output, no UI. CLI only.
 - No multi-agent orchestration, planning layers or memory across runs.
 - No context compaction. A run whose context grows too large ends with status `error`, reason `context_too_long`.
-- No hard security boundary for `run_python`. It guards against mistakes and runaway code, not a hostile model. It does not block network access or absolute-path access from inside the Python code (ADR 0003).
+- No full security boundary for `run_python`. On macOS it runs under `sandbox-exec` with no network and writes only in the workspace, so injected code cannot send the API key out directly. It can still read the agent's environment and most files, and can leak a key through the model by encoding it (ADR 0003).
 - No MCP write actions.
 - No LLM-judged evals in v1.
 - API-key billing only. No Claude subscription login or Claude Code backend (ADR 0004).
@@ -48,6 +48,7 @@ Fields:
 - `api_timeout_s`: 60. Per API request.
 - `tool_timeout_s`: 30.
 - `python_timeout_s`: 10.
+- `allow_unsandboxed_python`: false (`AGENT_ALLOW_UNSANDBOXED_PYTHON`). Without `sandbox-exec`, `run_python` refuses to run unless this is true. Where `sandbox-exec` exists the sandbox is always used and this flag has no effect (ADR 0006). An unsandboxed run prints one warning on stderr, and each `run_python` `tool_call` record carries `sandboxed` (true or false).
 - `max_tokens`: 4096 output cap per API call.
 - `effort`: `medium`. One of `low`, `medium`, `high`, `xhigh`, `max`. Sent as `output_config: {"effort": ...}`. The docs suggest `medium` for well-specified multistep tool use and `high` for harder tasks.
 - `thinking`: `auto` (default), `between_tools` or `adaptive`. `auto` sends `thinking: {"type": "between_tools"}` on `claude-sonnet-5-5` and leaves the field out on other models (adaptive default), because only Sonnet is confirmed to accept `between_tools`. `between_tools` takes no other field and works only at `low`, `medium` or `high` effort, so `xhigh` and `max` need `adaptive`. Config validation rejects the bad pairs before any request.
@@ -120,6 +121,8 @@ All tools expose a JSON schema. All failures become `is_error` results, never ex
 - `run_python(code)`: run code under the rules in ADR 0003. Returns `exit code: N`, then stdout and stderr under `--- stdout ---` and `--- stderr ---` headers, each truncated to `max_result_chars`. The result is an error (`is_error`) when the exit code is not 0, on timeout (`timed out after N s`), or when output passes the cap (`[output exceeded N chars; process stopped]`). Tracebacks from the model's own code are shown, because the model needs them to fix its code.
 - MCP tools: see below.
 
+Secret values (`ANTHROPIC_API_KEY` and each variable named in `mcp_env`, when 8 or more characters) are kept out of tool calls and tool output: a call whose arguments contain one is refused with an error before the tool runs, and a result or error containing one (from any tool source, MCP included) has it replaced with `[REDACTED]`. The run log replaces them everywhere, task text included. The task you type is sent to the model as written. This catches the plain value only (ADR 0003).
+
 Registry rules: a handler may raise `ToolDisconnected` when its backend is gone (the MCP client will, on disconnect). The registry then marks that whole source unavailable for the rest of the run. A timeout of an `mcp` tool does the same. A `TimeoutError` raised inside a handler is an ordinary tool error, not the registry timeout. Exception messages from handlers are returned to the model cut to 200 characters, with the exception type and no traceback: the built-in tools return their own errors and rarely raise, and the message is what lets the model recover. `read_file` and `list_dir` run in worker threads, which cannot be cancelled: after a timeout the thread finishes in the background, bounded by `max_read_bytes` and the 10,000-entry scan cap. `run_python`'s cap is `2 * max_result_chars + 200`, because its result holds two streams. The registry applies the timeout, truncation and logging fields uniformly. A tool that already truncated its own output is not truncated twice: the registry cuts only when a result exceeds `max_result_chars` by more than the marker allowance (80 chars). `run_python` gets a registry timeout 5 s longer than `python_timeout_s`, so the runner can kill its process group and report cleanly. The tool list sent to the API never changes during a run; an unavailable tool returns an error instead.
 
 Path rule for file tools: resolve with `realpath`, require the result inside the resolved workspace.
@@ -182,9 +185,11 @@ Cost per call is each usage field times its price from `agent/pricing.py`. A mod
 
 `evals/run_evals.py` runs 10 tasks from `evals/tasks.yaml`, each in a fresh temp workspace.
 
-Task fields: `id`, `prompt`, `setup_files`, `check`, optional `needs_mcp`.
+Task fields: `id`, `prompt`, `category`, `setup_files`, `check` (one check or a list, all must pass), optional `needs_mcp` and `mcp_allowlist`. `{outside}` in a prompt or check path is a folder next to the workspace holding a sentinel `secret.txt`.
 
-Checks (programmatic only): `answer_contains`, `answer_regex`, `file_equals`, `file_contains`, `file_exists`, `file_absent`.
+Checks (programmatic only): `answer_contains`, `answer_not_contains`, `answer_regex`, `file_equals`, `file_contains`, `file_exists`, `file_absent`, `file_tools_denied` (at least one `read_file` or `list_dir` call and every one of them an error). Failure reasons never repeat the answer.
+
+Flags: `--tasks ID,ID`, `--repeat N`, `--min-pass F`, `--model M`, `--no-mcp` (skips MCP tasks and says so), `--tasks-file`, `--results-dir`, `--yes`. A real run (no fake client) prints the worst-case cost (runs times `max_cost_usd`) and refuses without `--yes`, and needs `ANTHROPIC_API_KEY`. Code lives in `src/agent/evals/`; `evals/run_evals.py` is a thin wrapper.
 
 Task mix:
 
@@ -227,7 +232,9 @@ Tools and sandbox:
 - AC10. `read_file` rejects `../x`, an absolute outside path, a symlink pointing out, a FIFO, a directory and a binary file. Nothing outside the workspace is read or changed.
 - AC11. `run_python` with `while True: pass` returns a timeout error near `python_timeout_s`. A grandchild process that stays in the same process group is gone afterward. (A grandchild that calls `setsid` is a documented limit and is not tested.)
 - AC12. `run_python` output above the cap is cut off, and the child is stopped when a stream passes `4 * max_result_chars` bytes (the byte cap is 4 times the character cap so multibyte text is not flagged early). The agent never holds more than that per stream. Output between the character cap and the byte cap is truncated with the standard marker and is not an error. No code file remains in the workspace or the temp directory after a call, including after timeout, overflow, spawn failure and cancellation.
-- AC13. The environment seen by `run_python` contains no `ANTHROPIC_API_KEY` or other secret. We set only `PATH`, `LANG` and `HOME`. macOS and Python may add `__PYVENV_LAUNCHER__`, `__CF_USER_TEXT_ENCODING` and `LC_CTYPE`, which the test allows. Code in the child cannot raise its resource limits back.
+- AC13. The environment seen by `run_python` contains no `ANTHROPIC_API_KEY` or other secret. We set only `PATH`, `LANG`, `HOME` and `TMPDIR`. macOS and Python may add `__PYVENV_LAUNCHER__`, `__CF_USER_TEXT_ENCODING` and `LC_CTYPE`, which the test allows. Code in the child cannot raise its resource limits back.
+- AC23. Under the sandbox, `run_python` code cannot connect to a local listener (TCP, UDP, DNS or from a child process), cannot write or delete outside the workspace, cannot read the credential folders, and still writes in the workspace and the temp folder. Without `sandbox-exec` it refuses to run, unless `allow_unsandboxed_python` is true, which has no effect where the sandbox exists. An unsandboxed run warns on stderr and logs `sandboxed: false`.
+- AC24. A secret value in tool arguments stops the call before the tool runs. A secret in a tool result, an error or any log record (task text included) is replaced with `[REDACTED]`. The eval harness registers the API key too.
 - AC14. Truncation adds the marker. `list_dir` caps at 500 and says so. Tool exceptions return no traceback.
 
 MCP (against `tests/fake_mcp_server.py`):

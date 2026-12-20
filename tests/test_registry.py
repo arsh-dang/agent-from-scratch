@@ -394,3 +394,13 @@ async def test_non_string_tool_name_is_an_error_not_an_exception(name: Any) -> N
 async def test_logged_tool_name_is_cut_to_100_chars() -> None:
     outcome = await registry().execute("n" * 5000, {})
     assert len(outcome.name) <= 100
+
+
+async def test_the_sandboxed_flag_survives_the_registry() -> None:
+    async def handler(args: dict[str, Any]) -> ToolResult:
+        return ToolResult("ok", False, False)
+
+    reg = registry()
+    reg.register(spec(handler=handler))
+    outcome = await reg.execute("echo", {"text": "x"})
+    assert outcome.result.sandboxed is False

@@ -2,10 +2,10 @@
 
 Minimal tool-calling agent in Python. Anthropic SDK direct, no framework.
 
-Read first: `docs/SPEC.md`, `docs/ARCHITECTURE.md`, `docs/adr/`.
+Read first: `docs/PROJECT_MEMORY.md` (auto-refreshed before compaction), `docs/SPEC.md`, `docs/ARCHITECTURE.md`, `docs/adr/`.
 
 ## Status
-Done: `read_file`, `list_dir`, `run_python`, config, pricing, API client with retries, tool registry, run log, agent loop, MCP client, CLI. Next: evals. Write failing tests first, show them fail, then implement.
+Done: `read_file`, `list_dir`, `run_python`, config, pricing, API client with retries, tool registry, run log, agent loop, MCP client, CLI. Evals, macOS sandbox for `run_python`, secret redaction. Next: first real run (ask the user first). Write failing tests first, show them fail, then implement.
 
 ## Rules
 - Follow SPEC.md. If code and spec disagree, ask which is right, then fix one.
@@ -16,7 +16,7 @@ Done: `read_file`, `list_dir`, `run_python`, config, pricing, API client with re
 - Every `tool_use` gets one `tool_result`, even on error or timeout.
 - Tools never raise out of the loop. Return `is_error` results.
 - File tools resolve real paths, stay inside the workspace, read regular files only.
-- `run_python` is a guard, not a security boundary (ADR 0003). Do not describe it as a jail.
+- `run_python` is a guard, not a security boundary (ADR 0003). Do not describe it as a jail. It runs under `sandbox-exec` (no network) on macOS and refuses without it. Secret values are redacted by the registry and the log.
 - MCP tools: read-only allowlist plus `readOnlyHint` (ADR 0002). Never forward `ANTHROPIC_API_KEY` to subprocesses or the MCP server.
 - Prices live only in `agent/pricing.py`. Never copy price numbers into docs or code elsewhere.
 - Never log `str(exc)`, `repr(exc)` or headers of an SDK or unexpected exception. Log the type name and `ApiError.reason` only.

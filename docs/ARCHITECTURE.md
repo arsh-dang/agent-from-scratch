@@ -54,17 +54,19 @@ Outside the diagram, two things apply on every path:
 - `pricing`: the price table and `cost_usd`. The only place price numbers live.
 - `loop`: the state machine above. Owns `messages`, the step counter and the budget checks. Knows nothing about how tools work.
 - `llm`: thin wrapper over `AsyncAnthropic` with `max_retries=0`. Adds the retry and backoff layer and logs each attempt. It is the one seam to the API (ADR 0004).
-- `tools/registry`: maps tool name to schema, handler and source. Validates args, applies timeout and truncation, and returns a result or an `is_error` result.
+- `tools/registry`: maps tool name to schema, handler and source. Validates args, applies timeout and truncation, refuses arguments holding a secret, redacts secrets in results, and returns a result or an `is_error` result.
 - `tools/schema`: a small JSON-schema validator for tool arguments. Messages never echo values.
 - `tools/builtin`: the local tools as registry entries (schemas, model-facing descriptions, handlers).
 - `tools/local`: `read_file`, `list_dir`.
-- `tools/python_runner`: `run_python`, the restricted-subprocess runner. `tools/_launcher.py` is the child-side script that sets resource limits and runs the code.
+- `tools/python_runner`: `run_python`, the restricted-subprocess runner. On macOS it wraps the child in `sandbox-exec` (no network, limited writes, credential folders unreadable). `tools/_launcher.py` is the child-side script that sets resource limits and runs the code.
 - `tools/sandbox`: the workspace path guard (ADR 0003).
+- `argparse_safe`: argument parser whose errors never echo typed text. Used by both scripts.
+- `runner`: shared wiring for one task (registry, secrets list, MCP lifecycle, loop). Used by the CLI and the evals.
 - `cli` (and `__main__`): parses arguments and validates the config first (any error exits 2 with no log, ADR 0005), then builds the config, registry, log and MCP client, runs the loop, prints the answer and a summary line, maps the final status to an exit code. It owns cleanup: it closes MCP in its own `async with`.
 - `textutil`: control-character escaping used by the console, the MCP client and the CLI.
 - `mcp_client`: starts mcp-github-tools over stdio, lists tools, filters by allowlist and read-only hint, converts schemas, forwards calls, tracks availability.
 - `runlog`: JSONL writer and console line printer. Computes cost from usage and `pricing`, keeps run totals, and guarantees one `run_end`. Never raises.
-- `evals/run_evals.py`: temp workspace per task, runs the loop, applies checks, aggregates metrics.
+- `evals/` package (`checks`, `tasks`, `metrics`, `harness`, `cli`): temp workspace per run, runs the loop through `runner`, applies programmatic checks, aggregates metrics. `evals/run_evals.py` is a thin wrapper and `evals/tasks.yaml` holds the 10 tasks.
 - `tests/fake_mcp_server.py`: small MCP server used by tests and the MCP eval task.
 
 ## Data flow for one tool call

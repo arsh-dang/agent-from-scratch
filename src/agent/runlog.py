@@ -14,7 +14,7 @@ import re
 import secrets
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,7 +24,7 @@ from agent.config import Config
 from agent.llm import ApiResponse, AttemptRecord
 from agent.pricing import Usage, cost_usd
 from agent.textutil import escape_control
-from agent.tools.registry import ToolOutcome
+from agent.tools.registry import MIN_SECRET_CHARS, REDACTED, ToolOutcome
 
 MAX_ARGS_CHARS = 500
 MAX_TASK_CHARS = 10_000
@@ -55,7 +55,10 @@ class RunLog:
         clock: Callable[[], float] = time.monotonic,
         wall: Callable[[], datetime] = lambda: datetime.now(UTC),
         run_id: str | None = None,
+        redact: Sequence[str] = (),
     ) -> None:
+        self._warned_unsandboxed = False
+        self._secrets = tuple(s for s in redact if len(s) >= MIN_SECRET_CHARS)
         self._config = config
         self._task = task
         self._console = sys.stderr if console is _UNSET else console
@@ -146,7 +149,14 @@ class RunLog:
             result_chars=outcome.result_chars,
             is_error=outcome.result.is_error,
             duration_ms=round(outcome.duration_ms, 1),
+            **({} if outcome.result.sandboxed is None else {"sandboxed": outcome.result.sandboxed}),
         )
+        if outcome.result.sandboxed is False and not self._warned_unsandboxed:
+            self._warned_unsandboxed = True
+            self.warn(
+                "run_python ran WITHOUT the OS sandbox (AGENT_ALLOW_UNSANDBOXED_PYTHON): "
+                "model-written code could use the network and read the API key"
+            )
         name = escape_control(outcome.name)  # model-controlled for an unknown tool
         label = f"{name} (error)" if outcome.result.is_error else name
         self._step.tools.append(label)
@@ -227,7 +237,11 @@ class RunLog:
             record = {"type": kind, "ts": self._wall().isoformat(timespec="milliseconds")}
             record["run_id"] = self.run_id
             record.update(fields)
-            data = (json.dumps(record, default=str) + "\n").encode()
+            line = json.dumps(record, default=str)
+            for secret in self._secrets:
+                line = line.replace(secret, REDACTED)
+                line = line.replace(json.dumps(secret)[1:-1], REDACTED)  # as JSON escapes it
+            data = (line + "\n").encode()
         except Exception:  # noqa: BLE001 - one bad record must not stop the log or the run
             self._warn_once("_warned_skip", "log record skipped (could not be built)")
             return

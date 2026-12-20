@@ -551,3 +551,50 @@ def test_start_twice_writes_one_run_start(config: Config) -> None:
     log.start()
     log.end("done")
     assert [r["type"] for r in records(log)] == ["run_start", "run_end"]
+
+
+def test_a_secret_with_characters_json_escapes_is_still_redacted(tmp_path: Path) -> None:
+    from agent.config import load_config
+
+    secret = 'key"with\\odd-chars-é-123'
+    config = load_config({}, {"workspace": tmp_path, "log_dir": tmp_path / "logs"})
+    log = RunLog(config, f"task {secret}", console=None, redact=[secret])
+    log.start()
+    log.warn(f"note {secret}")
+    log.end("done", None, 1)
+    text = log.path.read_text()
+    assert "odd-chars" not in text and "[REDACTED]" in text
+
+
+def _tool_outcome(sandboxed: bool | None) -> Any:
+    from agent.tools.registry import ToolOutcome
+    from agent.tools.result import ToolResult
+
+    return ToolOutcome("run_python", "local", ToolResult("ok", False, sandboxed), 1.0, 2)
+
+
+def test_the_tool_call_record_says_whether_run_python_was_sandboxed(tmp_path: Path) -> None:
+    config = load_config({}, {"workspace": tmp_path, "log_dir": tmp_path / "logs"})
+    log = RunLog(config, "t", console=None)
+    log.start()
+    log.tool_call(1, _tool_outcome(True), {})
+    log.tool_call(1, _tool_outcome(None), {})
+    log.end("done", None, 1)
+    rows = [json.loads(line) for line in log.path.read_text().splitlines()]
+    calls = [r for r in rows if r["type"] == "tool_call"]
+    assert calls[0]["sandboxed"] is True and "sandboxed" not in calls[1]
+
+
+def test_an_unsandboxed_run_warns_once_on_the_console_and_in_the_log(tmp_path: Path) -> None:
+    config = load_config({}, {"workspace": tmp_path, "log_dir": tmp_path / "logs"})
+    console = io.StringIO()
+    log = RunLog(config, "t", console=console)
+    log.start()
+    log.tool_call(1, _tool_outcome(False), {})
+    log.tool_call(2, _tool_outcome(False), {})
+    log.end("done", None, 2)
+    rows = [json.loads(line) for line in log.path.read_text().splitlines()]
+    assert [r["sandboxed"] for r in rows if r["type"] == "tool_call"] == [False, False]
+    warnings = [r for r in rows if r["type"] == "warning" and "sandbox" in r["message"]]
+    assert len(warnings) == 1
+    assert console.getvalue().count("WITHOUT the OS sandbox") == 1

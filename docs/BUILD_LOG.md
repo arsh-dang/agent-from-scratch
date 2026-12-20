@@ -11,3 +11,21 @@ Decision: the code was right. Config errors happen before a run exists, so there
 Added tests that each kind of config error exits 2, prints `agent: error:` plus a message naming the problem, never echoes the rejected value, and creates no log directory. The tests passed on first run because the behaviour already existed. They now pin it.
 
 Follow-up from the same review round: the argument parser echoed bad values (`invalid int value: 'abc'`) and any unknown flag, so a mistyped `--api-key=...` would have printed the key. `--max-steps` is now validated by the config layer, which never echoes values, abbreviated flags are off, and a re-review found that argparse echoes typed text in more messages than the unknown-argument one (`ignored explicit argument 'X'` for `--no-mcp=X`). So the parser no longer passes its text through: two fixed message shapes are allowed, everything else is one generic message.
+
+## 2026-12-20: key theft through run_python, and the eval script
+
+A side review pointed out that model-written code in `run_python` could read `ANTHROPIC_API_KEY` and send it out, and that a prompt injection (a file or MCP result) could ask for exactly that. ADR 0003 already admitted it. We chose to reduce it before any real run instead of only documenting it.
+
+What we tried. Dropping the key from the child's environment does nothing: the child can read the parent's. On macOS `sandbox-exec` does block the network and writes outside the workspace, and that is now the default for `run_python`. It does not hide the parent's environment: `sysctl kern.procargs2` still worked under every deny rule we tried, so the ADR says so. We added redaction instead: the registry refuses tool arguments holding a secret and replaces secrets in results, and the run log replaces them too. Encoded leaks through the model are the remaining gap, so the advice is a low-limit, revocable key. Without `sandbox-exec`, `run_python` refuses to run unless the user opts out.
+
+The eval script came in the same stretch: logic in `src/agent/evals/`, a thin `evals/run_evals.py`, 10 tasks, a `--yes` guard for paid runs. Shared wiring moved to `runner.py` and the safe argument parser to `argparse_safe.py`.
+
+## 2026-12-20: the sandbox opt-out, decided against the agent's recommendation
+
+The first sandbox code let `AGENT_ALLOW_UNSANDBOXED_PYTHON=true` switch the sandbox off even on a Mac where it works. SPEC section 4 said the flag only applies where `sandbox-exec` is missing. A spec review flagged the mismatch, and I asked which was right. My recommendation was the code: one simple off switch. The owner chose the spec.
+
+Their reasoning, which we adopted: least privilege. An environment variable can be set by a wrapper script or a copied config, and it should not silently disable a protection that works. So the sandbox is always used where it exists, the flag only allows running where it is missing, and an unsandboxed run warns on stderr and logs `sandboxed: false` so it is never silent. Recorded in [ADR 0006](adr/0006-sandbox-opt-out-only-where-missing.md). The cost is that a broken `sandbox-exec` stops `run_python` until the code is fixed, which is the intended failure direction.
+
+The same review round also checked a claim that `launchctl submit`, `osascript` and DNS could get around the sandbox. On this Mac the sandbox blocked all three: the `launchctl` command worked when run outside it and failed inside it. `open` was not tested. The default deny list grew (shell histories, `.npmrc`, `.pypirc`, git credentials, `.env` files, keychains).
+
+A second security review found two real holes, both fixed with tests first. The workspace read-allow came after the read-denies, so a workspace that contained a denied path (the repo root holding `.env`) cancelled the deny. And a sandboxed child could read keychain items through `/usr/bin/security`, because mach lookups were open (confirmed with a throwaway keychain). Also removed: the memory script's pytest collection, which would have imported repo test code with the full environment on every compaction.

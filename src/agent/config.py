@@ -39,6 +39,7 @@ class Config:
     mcp_env: tuple[str, ...] = ()
     mcp_allowlist: tuple[str, ...] = ()
     mcp_require_readonly_hint: bool = True
+    allow_unsandboxed_python: bool = False
     log_dir: Path = Path("logs")
 
     def resolved_thinking(self) -> str | None:
@@ -137,6 +138,7 @@ _SPEC: dict[str, tuple[str, Callable[[Any], Any]]] = {
     "mcp_env": ("AGENT_MCP_ENV", _names),
     "mcp_allowlist": ("AGENT_MCP_ALLOWLIST", _names),
     "mcp_require_readonly_hint": ("AGENT_MCP_REQUIRE_READONLY_HINT", _boolean),
+    "allow_unsandboxed_python": ("AGENT_ALLOW_UNSANDBOXED_PYTHON", _boolean),
     "log_dir": ("AGENT_LOG_DIR", lambda raw: Path(_nonempty(raw))),
 }
 
