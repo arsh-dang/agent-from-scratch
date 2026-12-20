@@ -226,6 +226,81 @@ def test_invalid_config_exits_2_without_echoing_the_value(tmp_path: Path) -> Non
     assert "AGENT_MAX_STEPS" in result.err and "banana-value" not in result.err
 
 
+@pytest.mark.parametrize(
+    ("argv_extra", "env", "named", "rejected"),
+    [
+        (["--max-steps", "0"], {}, "max_steps", None),
+        ([], {"AGENT_EFFORT": "bogus-value"}, "AGENT_EFFORT", "bogus-value"),
+        ([], {"AGENT_MAX_COST_USD": "-12345.678"}, "AGENT_MAX_COST_USD", "12345.678"),
+        ([], {"AGENT_MAX_STEPS": "banana-steps"}, "AGENT_MAX_STEPS", "banana-steps"),
+        ([], {"AGENT_THINKING": "between_tools", "AGENT_EFFORT": "max"}, "between_tools", None),
+        ([], {"AGENT_MCP_ENV": "ANTHROPIC_API_KEY"}, "ANTHROPIC_API_KEY", None),
+        ([], {"AGENT_MCP_COMMAND": "unbalanced 'quote-text"}, "AGENT_MCP_COMMAND", "quote-text"),
+    ],
+)
+def test_a_config_error_names_the_problem_on_stderr_and_exits_2_before_any_log(
+    tmp_path: Path, argv_extra: list[str], env: dict[str, str], named: str, rejected: str | None
+) -> None:
+    result, llm = run_cli(tmp_path, ["hi", *ws(tmp_path), *argv_extra], [], env=env)
+    assert result.code == 2
+    assert result.err.startswith("agent: error: ")
+    assert named in result.err
+    if rejected is not None:
+        assert rejected not in result.err  # the rejected value is never echoed
+    assert result.out == ""
+    assert llm is not None and llm.calls == []
+    assert not (tmp_path / "logs").exists()  # a config error happens before a run exists
+
+
+def test_a_bad_flag_value_is_never_echoed_by_the_argument_parser(tmp_path: Path) -> None:
+    result, _ = run_cli(tmp_path, ["hi", *ws(tmp_path), "--max-steps", "notanumber-xyz"], [])
+    assert result.code == 2
+    assert "max_steps" in result.err
+    assert "notanumber-xyz" not in result.err
+
+
+def test_an_unrecognised_flag_is_not_echoed_in_case_it_holds_a_secret(tmp_path: Path) -> None:
+    result, _ = run_cli(tmp_path, ["hi", *ws(tmp_path), "--api-key=sk-ant-typed-by-mistake"], [])
+    assert result.code == 2
+    assert "invalid command line" in result.err
+    assert "sk-ant-typed-by-mistake" not in result.err
+    assert not (tmp_path / "logs").exists()
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--no-mcp=sk-ant-typed-secret"],
+        ["--help=sk-ant-typed-secret"],
+        ["--max-steps", "--sk-ant-typed-secret"],
+        ["--max-steps=sk-ant-typed-secret"],
+        ["--workspace"],
+        ["sk-ant-typed-secret-second-task"],
+        ["--sk-ant-typed-secret"],
+        ["--mo=sk-ant-typed-secret"],
+        ["-x", "sk-ant-typed-secret"],
+    ],
+)
+def test_no_command_line_error_ever_echoes_what_was_typed(tmp_path: Path, extra: list[str]) -> None:
+    result, _ = run_cli(tmp_path, ["hi", "--workspace", str(tmp_path / "ws"), *extra], [])
+    assert result.code == 2
+    assert "sk-ant-typed-secret" not in result.out + result.err
+    assert result.err.startswith("agent: error: ")
+    assert not (tmp_path / "logs").exists()
+
+
+def test_a_missing_task_names_what_is_required(tmp_path: Path) -> None:
+    result, _ = run_cli(tmp_path, ["--workspace", str(tmp_path / "ws")], [])
+    assert result.code == 2 and "required" in result.err and "task" in result.err
+
+
+def test_a_flag_missing_its_value_names_the_flag(tmp_path: Path) -> None:
+    result, _ = run_cli(tmp_path, ["hi", "--workspace"], [])
+    assert (
+        result.code == 2 and "--workspace" in result.err and "expected one argument" in result.err
+    )
+
+
 def test_zero_max_steps_exits_2(tmp_path: Path) -> None:
     result, _ = run_cli(tmp_path, ["hi", *ws(tmp_path), "--max-steps", "0"], [])
     assert result.code == 2

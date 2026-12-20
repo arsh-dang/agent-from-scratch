@@ -72,7 +72,7 @@ CLI details: `--workspace` may also come from `AGENT_WORKSPACE`. The task must n
 
 State: `messages` (Anthropic format) and `step` (integer, starts at 0). `run_start` and a final `run_end` bracket the run in `try/finally`, so exactly one `run_end` is written on every path.
 
-1. Validate config, open the log, start MCP if configured (section 6). Failure here ends the run with status `error`, reason `mcp_start_failed` or `config`.
+1. Open the log, then start MCP if configured (section 6). Failure here ends the run with status `error`, reason `mcp_start_failed` or `mcp_name_collision`. Config is validated before this step, and a config error is not a run: see the note below.
 2. Append the user task as the first user message.
 3. Before each step check limits in this order: `max_run_s` (status `budget`, reason `time`), `max_cost_usd` (status `budget`, reason `cost`), `step >= max_steps` (status `max_steps`).
 4. Increment `step`. A step is one API call (with its retries) plus the tool executions that follow. So at most `max_steps` API calls happen.
@@ -87,7 +87,9 @@ State: `messages` (Anthropic format) and `step` (integer, starts at 0). `run_sta
    - anything else (for example `stop_sequence`, which we never set): status `error`, reason `unexpected_stop_reason`.
 8. Any uncaught exception in the loop: status `error`, reason `internal_error`, with the exception type logged. Ctrl-C: status `interrupted`. Both still run cleanup.
 
-Final statuses: `done`, `max_steps`, `budget`, `truncated`, `refused`, `error`, `interrupted`. Every non-`done` status also has a `reason` string: `max_steps` has `max_steps`, `budget` has `time` or `cost`, `truncated` has `max_tokens`, `refused` has the category (or `unknown` if the API sent none or one we do not know), `interrupted` has `user_interrupt`, and `error` has the API failure reasons from section 7, `empty_tool_use`, `unexpected_stop_reason`, `mcp_start_failed`, `mcp_name_collision`, `config` or `internal_error`.
+Config errors exit before a run exists: a bad option or environment variable, a missing workspace, a missing `ANTHROPIC_API_KEY`, an empty or oversized task, a `log_dir` inside the workspace, or a workspace folder that cannot be created gives exit code 2 and one specific message on stderr naming the problem (never the rejected value). Command-line parsing errors are the same: only "the following arguments are required: ..." and "argument --flag: expected one argument" are shown, built from the parser's own names, and every other parsing error is the generic "invalid command line (details not shown ...)", because an unknown flag or a flag's value may hold a secret. No log file is created and there is no `run_end`, so there is no `config` reason. See section 4 and ADR 0005.
+
+Final statuses: `done`, `max_steps`, `budget`, `truncated`, `refused`, `error`, `interrupted`. Every non-`done` status also has a `reason` string: `max_steps` has `max_steps`, `budget` has `time` or `cost`, `truncated` has `max_tokens`, `refused` has the category (or `unknown` if the API sent none or one we do not know), `interrupted` has `user_interrupt`, and `error` has the API failure reasons from section 7, `empty_tool_use`, `unexpected_stop_reason`, `mcp_start_failed`, `mcp_name_collision` or `internal_error`.
 
 Result object: `status`, `reason`, `answer` (string for `done`; for other statuses the last assistant text, or null), `steps`, `usage` totals, `cost_usd`, `duration_s`, `run_id`.
 

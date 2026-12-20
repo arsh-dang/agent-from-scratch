@@ -6,9 +6,12 @@ See `docs/SPEC.md` for requirements. This file shows how the pieces fit.
 
 ```mermaid
 flowchart TD
-    A(["Start: task + config"]) --> B["Validate config, open log, start MCP, build tool list"]
+    A0(["Command line + environment"]) --> A1{"Config valid?"}
+    A1 -- no --> XC(["Exit 2 with a message. No log, no run_end"])
+    A1 -- yes --> A(["Start: task + config"])
+    A --> B["Open log, start MCP, build tool list"]
     B --> B1{"Setup ok?"}
-    B1 -- no --> XE(["Stop: error, reason set"])
+    B1 -- no --> XE(["Stop: error, mcp_start_failed or mcp_name_collision"])
     B1 -- yes --> C["messages = user task"]
     C --> D{"Over time, cost or step limit?"}
     D -- "time or cost" --> XB(["Stop: budget"])
@@ -43,6 +46,7 @@ Outside the diagram, two things apply on every path:
 
 - Ctrl-C at any point leads to status `interrupted`. An uncaught exception leads to status `error`, reason `internal_error`.
 - A `finally` block closes MCP, kills child processes, deletes temp files and writes exactly one `run_end`.
+- A config error is not a run. It exits 2 before the log is opened, so there is no log and no `run_end` (ADR 0005).
 
 ## Components
 
@@ -56,7 +60,7 @@ Outside the diagram, two things apply on every path:
 - `tools/local`: `read_file`, `list_dir`.
 - `tools/python_runner`: `run_python`, the restricted-subprocess runner. `tools/_launcher.py` is the child-side script that sets resource limits and runs the code.
 - `tools/sandbox`: the workspace path guard (ADR 0003).
-- `cli` (and `__main__`): parses arguments, builds the config, registry, log and MCP client, runs the loop, prints the answer and a summary line, maps the final status to an exit code. It owns cleanup: it closes MCP in its own `async with`.
+- `cli` (and `__main__`): parses arguments and validates the config first (any error exits 2 with no log, ADR 0005), then builds the config, registry, log and MCP client, runs the loop, prints the answer and a summary line, maps the final status to an exit code. It owns cleanup: it closes MCP in its own `async with`.
 - `textutil`: control-character escaping used by the console, the MCP client and the CLI.
 - `mcp_client`: starts mcp-github-tools over stdio, lists tools, filters by allowlist and read-only hint, converts schemas, forwards calls, tracks availability.
 - `runlog`: JSONL writer and console line printer. Computes cost from usage and `pricing`, keeps run totals, and guarantees one `run_end`. Never raises.

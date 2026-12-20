@@ -42,6 +42,7 @@ The full requirements and 22 acceptance criteria are in [docs/SPEC.md](docs/SPEC
 | MCP | stdio subprocess, official `mcp` client, allowlisted tools that also carry `readOnlyHint` | [ADR 0002](docs/adr/0002-mcp-connection.md) |
 | Sandbox | Path guard for file tools, restricted subprocess for `run_python` | [ADR 0003](docs/adr/0003-sandboxing.md) |
 | Billing | Anthropic API key, per token. No subscription backend | [ADR 0004](docs/adr/0004-api-key-billing.md) |
+| Config errors | Exit code 2 before any log is created | [ADR 0005](docs/adr/0005-config-errors-exit-before-logging.md) |
 | Model | `claude-sonnet-5-5` by default, configurable | [SPEC](docs/SPEC.md) |
 
 The loop, with every stop path, is drawn in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

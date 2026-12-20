@@ -8,6 +8,7 @@ client, and maps the final status to an exit code. Exit codes: 0 done, 1 any oth
 import argparse
 import asyncio
 import os
+import re
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -30,17 +31,31 @@ class _UsageError(Exception):
     pass
 
 
+# argparse puts what the user typed into many of its messages (an unknown flag, a bad value,
+# `ignored explicit argument 'X'`). A mistyped `--api-key=...` must not reach the terminal or a
+# shared log, so only these two fixed shapes are shown. Their only variable parts come from the
+# parser's own option and argument names, never from the input. Everything else is generic.
+_SAFE_USAGE_ERRORS = (
+    re.compile(r"the following arguments are required: [a-z, ]+"),
+    re.compile(r"argument --?[a-z-]+: expected one argument"),
+)
+GENERIC_USAGE_ERROR = "invalid command line (details not shown, in case an argument holds a secret)"
+
+
 class _Parser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
+        if not any(pattern.fullmatch(message) for pattern in _SAFE_USAGE_ERRORS):
+            message = GENERIC_USAGE_ERROR
         raise _UsageError(message)
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = _Parser(prog="agent", description="A small tool-calling agent.")
+    parser = _Parser(prog="agent", description="A small tool-calling agent.", allow_abbrev=False)
     parser.add_argument("task", help="what the agent should do")
     parser.add_argument("--workspace", type=Path, help="folder the file tools may touch")
     parser.add_argument("--model", help="model name (default claude-sonnet-5-5)")
-    parser.add_argument("--max-steps", type=int, help="most API calls in one run (default 20)")
+    # A string, so config validation reports a bad value without echoing it (argparse would).
+    parser.add_argument("--max-steps", help="most API calls in one run (default 20)")
     parser.add_argument("--no-mcp", action="store_true", help="do not start the MCP server")
     return parser
 
