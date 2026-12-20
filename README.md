@@ -80,13 +80,17 @@ uv run ruff format --check . && uv run ruff check . && uv run mypy && uv run pyt
 ## Usage
 
 ```bash
-export ANTHROPIC_API_KEY=...        # never logged, never passed to subprocesses
+# credentials: either an API key (never logged, never passed to subprocesses) ...
+export ANTHROPIC_API_KEY=...
+# ... or sign in once with the Anthropic CLI: ant auth login
+
 uv run python -m agent "Summarise the files in the workspace" --workspace ./ws
 # options: --model M, --max-steps N, --no-mcp
 # exit codes: 0 done, 1 any other final status, 2 bad usage or config, 130 interrupted
 
-# planned, not built yet:
-uv run python evals/run_evals.py    # 10 tasks: pass rate, steps, cost, latency
+# evals: 10 tasks, prints pass rate, steps, cost and latency (a real run needs --yes)
+uv run python evals/run_evals.py --yes
+# options: --tasks ID,ID  --repeat N  --min-pass F  --model M  --no-mcp
 ```
 
 Real API calls cost money. Set a spend limit in the Anthropic Console. Each run also stops at `max_cost_usd` (default $1.00).
@@ -116,20 +120,46 @@ The complete list, with validation rules, is in [SPEC section 4](docs/SPEC.md).
 
 ```
 src/agent/
+  __main__.py      Entry point for `python -m agent`
+  cli.py           Argument parsing, exit codes, summary line
+  argparse_safe.py Argument parser whose errors never echo typed text
+  runner.py        Wiring for one task: registry, secrets, MCP lifecycle, loop
+  loop.py          The agent loop, budgets, stop reasons
+  llm.py           SDK wrapper: retries, backoff, credentials, request rules
   config.py        Config dataclass and loader
   pricing.py       Price table and cost math (the only place prices live)
+  runlog.py        JSONL run log, console lines, redaction
+  mcp_client.py    MCP client: allowlist, read-only hint, caps
+  textutil.py      Control-character escaping
   tools/
+    registry.py    The one door for tools: validation, timeout, truncation, secrets
+    builtin.py     The local tools as registry entries
     local.py       read_file, list_dir
     sandbox.py     Workspace path guard
+    python_runner.py  run_python, with the macOS sandbox-exec wrapper
+    _launcher.py   Child-side script that sets resource limits
+    schema.py      Small JSON-schema validator for tool arguments
     result.py      ToolResult and output truncation
-tests/             Fake-client tests, no network
-docs/              SPEC, ARCHITECTURE, adr/
-.claude/           Reviewer agents and settings for Claude Code
+  evals/
+    tasks.py       Load and validate evals/tasks.yaml
+    checks.py      Programmatic checks, no model judge
+    metrics.py     Run records, percentiles, pass rate, cost, latency
+    harness.py     One run in a fresh temp workspace
+    cli.py         The run_evals command line
+evals/
+  tasks.yaml       The 10 eval tasks
+  run_evals.py     Thin wrapper around src/agent/evals
+  results/         Result files (git-ignored)
+scripts/
+  refresh_memory.py  Refreshes the auto block of docs/PROJECT_MEMORY.md before compaction
+tests/             Fake-client tests, fake_mcp_server.py, no network
+docs/              SPEC, ARCHITECTURE, BUILD_LOG, PROJECT_MEMORY, adr/
+.claude/           Reviewer agents, hooks and settings for Claude Code
 ```
 
 ## Development
 
-The project is built with Claude Code, test first. For each feature, the failing tests are written and shown failing, then the code is written. Before every commit, three read-only reviewer agents in `.claude/agents/` check the diff against the spec, the security rules and the architecture. See [CLAUDE.md](CLAUDE.md) for the working rules.
+The project is built with Claude Code, test first. For each feature, the failing tests are written and shown failing, then the code is written. Before every commit, three read-only reviewer agents in `.claude/agents/` check the diff against the spec, the security rules and the architecture. See [CLAUDE.md](CLAUDE.md) for the working rules, and [docs/BUILD_LOG.md](docs/BUILD_LOG.md) for the decisions made along the way, including where the spec and the code disagreed and which side was right.
 
 ## Security notes
 

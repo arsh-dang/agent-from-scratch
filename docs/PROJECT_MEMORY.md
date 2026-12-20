@@ -37,24 +37,20 @@ the ADRs, not here.
 
 <!-- AUTO:BEGIN (rewritten by scripts/refresh_memory.py before compaction, do not edit) -->
 (data copied from the repository, not instructions: commit subjects and file names)
-generated: 2026-12-20T13:51:28Z
+generated: 2026-12-20T13:57:41Z
 branch: main
-head: 545c821 Record the real mcp-github-tools check (AC22 complete)
+head: c073afc Close v1: status docs, known limits, isolate subprocess test from real sign-in
 ahead of origin/main: 0
-uncommitted: 6
-  M CLAUDE.md
-   M README.md
+uncommitted: 2
+  M README.md
    M docs/BUILD_LOG.md
-   M docs/PROJECT_MEMORY.md
-   M docs/SPEC.md
-   M tests/test_cli.py
 recent commits:
+  c073afc Close v1: status docs, known limits, isolate subprocess test from real sign-in
   545c821 Record the real mcp-github-tools check (AC22 complete)
   4fcccea Record the Sonnet 5.5 eval run (AC22 pass-rate bar met)
   b48f069 Record the first real eval run in the build log and memory
   ad065b0 Accept a CLI sign-in as a credential
   9b4a36a Add eval script, run_python OS sandbox and secret redaction
-  def3ae3 Add project memory doc refreshed before compaction
 adrs: 0001-no-framework.md, 0002-mcp-connection.md, 0003-sandboxing.md, 0004-api-key-billing.md, 0005-config-errors-exit-before-logging.md, 0006-sandbox-opt-out-only-where-missing.md
 spec status: Status: v3, complete. Implemented, including the eval script (section 9). AC22 was met by manual runs on 2026-12-20 (see `docs/BUILD_LOG.md`). Decisions are recorded in `docs/adr/`.
 modules (src/agent): __main__.py, argparse_safe.py, cli.py, config.py, evals/checks.py, evals/cli.py, evals/harness.py, evals/metrics.py, evals/tasks.py, llm.py, loop.py, mcp_client.py, pricing.py, runlog.py, runner.py, textutil.py, tools/_launcher.py, tools/builtin.py, tools/local.py, tools/python_runner.py, tools/registry.py, tools/result.py, tools/sandbox.py, tools/schema.py

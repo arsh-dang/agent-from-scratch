@@ -1,6 +1,22 @@
 # Build log
 
-Short notes on decisions made while building, newest last. The SPEC and ADRs hold the rules. This file records why they changed.
+Short notes on decisions made while building, oldest first, with the commits they came from. The SPEC and ADRs hold the rules. This file records why they changed.
+
+## 2026-12-18: spec first (64529d3, df5c0a8)
+
+The project started with an interview, then `docs/SPEC.md`, a short `CLAUDE.md`, `docs/ARCHITECTURE.md` with a Mermaid loop diagram, and ADRs 0001 to 0004 (no framework, MCP over stdio with an allowlist, a restricted subprocess instead of a container, API billing instead of a subscription). Code came after the spec, and each feature after its failing tests. A later spec commit added the Sonnet 5.5 request rules: no `temperature`, `top_p` or `top_k`, no `thinking: disabled`, no forced `tool_choice` (all return 400), `between_tools` thinking at `medium` effort by default, and the stop reasons that need handling, such as `refusal` and `pause_turn`.
+
+## 2026-12-18: file tools and the readOnlyHint item (027fe45, 3313986, 97eb972)
+
+`read_file` and `list_dir` came first, with a path guard that resolves real paths and requires them to stay inside the workspace, so `..`, absolute paths and symlinks that point out are rejected. `read_file` accepts regular files only, so a FIFO cannot hang a worker thread. The MCP open item closed when `readOnlyHint` and `openWorldHint` were added to both mcp-github-tools tools (in that repository, commit `25c6471`), which let the agent keep the read-only-hint check on. Config and the price table followed. Prices live only in `src/agent/pricing.py`, and tests compute expected costs through `cost_usd` instead of copying price numbers.
+
+## 2026-12-19: the API client, `run_python` and the registry (77d1c3d, cbaffa0, ff4507e)
+
+The API client wraps the SDK with the SDK's own retries off, so every attempt is ours and gets logged. It makes 5 attempts with full-jitter backoff that never waits less than `retry-after`, and it never logs exception text, only the type name and a short reason. `run_python` runs in a temp directory outside the workspace, through a small launcher that sets resource limits in the child (not `preexec_fn`), with a wall-clock timeout and a process-group kill. Python 3.12's `proc.wait()` also waits for the pipes to close, so a grandchild holding them would stall the call. The runner polls `returncode` instead. ADR 0003 states plainly that this is a guard, not a security boundary. The registry became the single door the loop uses: it validates arguments with a small JSON-schema checker, applies timeouts and truncation, and turns every failure into an error result.
+
+## 2026-12-19: run log, loop, MCP client and CLI (667c228, 6076ad1, ef1c706, d3a4d47)
+
+The run log writes one JSONL file per run with per-step tokens and cost, mode 0600, and guarantees exactly one `run_end`. The loop checks time, then cost, then steps before each step, appends the assistant's content unchanged, and gives every `tool_use` exactly one `tool_result`. The MCP client exposes a tool only if it is allowlisted and marked read-only, caps names, descriptions, schemas and results, and disables itself if the connection dies. The CLI maps final statuses to exit codes (0, 1, 2, 130) and owns cleanup, including a real Ctrl-C that leaves no server process behind. Reviewer subagents ran before each commit and caught real problems, for example setup errors that escaped without a `run_end` and argument-parser messages that echoed what the user typed (both fixed with tests first, see the entry below).
 
 ## 2026-12-20: spec and code disagreed on config errors
 
