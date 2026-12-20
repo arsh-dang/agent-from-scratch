@@ -1,15 +1,57 @@
 {
   "permissions": {
-    "deny": ["Read(./.env)", "Read(./.env.*)", "Read(./secrets/**)"],
-    "ask": ["Bash(git push *)", "Bash(terraform apply *)"]
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./secrets/**)"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "Bash(terraform apply *)"
+    ]
   },
   "hooks": {
     "PostToolUse": [
-      { "matcher": "Edit|Write",
-        "hooks": [{ "type": "command", "command": "uv run ruff format --quiet . && uv run ruff check --fix --quiet ." }] }
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run ruff format --quiet . && uv run ruff check --fix --quiet ."
+          }
+        ]
+      }
     ],
     "Stop": [
-      { "hooks": [{ "type": "command", "command": "uv run pytest -q 1>&2 || exit 2" }] }
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run pytest -q 1>&2 || exit 2"
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/refresh_memory.py\""
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cat \"$CLAUDE_PROJECT_DIR/docs/PROJECT_MEMORY.md\" 2>/dev/null || true"
+          }
+        ]
+      }
     ]
   }
 }

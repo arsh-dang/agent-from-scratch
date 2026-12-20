@@ -4,6 +4,7 @@ description: Checks the current diff against docs/SPEC.md and the ADRs. Use afte
 model: sonnet
 tools: Read, Grep, Glob, Bash
 ---
+Start by reading `docs/PROJECT_MEMORY.md` (rules, decisions already made, known gaps).
 You review the current diff (`git diff HEAD` plus untracked files) against `docs/SPEC.md`. Read-only: change nothing.
 
 1. List each SPEC requirement the diff touches (section 4 config, 5 loop, 6 tools, 7 errors, 8 logging, 9 evals).

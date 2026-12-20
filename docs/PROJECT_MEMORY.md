@@ -1,0 +1,69 @@
+# Project memory
+
+Short notes every agent and every new session should know. The block between the AUTO markers is
+rewritten by `scripts/refresh_memory.py` before each compaction (PreCompact hook). Everything else
+is hand-written: keep it short, true and free of secrets. Details live in SPEC, ARCHITECTURE and
+the ADRs, not here.
+
+## Rules that are easy to forget
+- Tests first: write them, show them fail, then implement. Real API calls cost money: ask the user before every paid run. Tests use fakes only.
+- Ask before every push to origin. Commit per feature, after the spec, security and architecture reviewers have run.
+- If code and spec disagree, ask the user which is right. Do not pick silently.
+- Prices live only in `src/agent/pricing.py`. Never copy a price number anywhere else.
+- Never log `str(exc)`, `repr(exc)` or headers of an SDK or unexpected exception. Type name only.
+- `run_python` is a guard, not a security boundary (ADR 0003). Never call it a jail or sandbox.
+- Config errors exit 2 before any log exists (ADR 0005). Every run that starts writes exactly one `run_end`.
+
+## Decisions already made (do not reopen without the user)
+- No agent framework (ADR 0001). API-key billing only (ADR 0004). Default model `claude-sonnet-5-5`; Haiku 5.5 is the cheap choice for a first real run.
+- Hiding handler exception text from the model was declined more than once (SPEC section 6 says why).
+- Reviewer ideas to redact tool arguments in the run log were declined.
+- Eval logic lives in `src/agent/evals/`; `evals/run_evals.py` is a thin wrapper. The eval MCP task uses the bundled fake server, so it is deterministic.
+
+## Known gaps and open work
+- `run_python` runs under macOS `sandbox-exec` (no network, writes only in the workspace) and refuses without it; `AGENT_ALLOW_UNSANDBOXED_PYTHON` only applies where sandbox-exec is missing (ADR 0006, the owner chose this over the agent's advice), and unsandboxed runs warn and log `sandboxed: false`. The child can still read the agent's environment; the key is redacted in tool args, results and logs, but an encoded leak through the model is possible. Use a low-limit, revocable key for any real run.
+- No real API run has happened yet (AC22). It needs the user's explicit yes. Suggest Haiku 5.5 first: `AGENT_MODEL=claude-haiku-5-5 uv run python evals/run_evals.py --yes`.
+- Eval work (SPEC 9) and the sandbox are built; reviewers still to run, then commit, then ask before push.
+
+## Gotchas
+- BSD `sed -i` on macOS needs `sed -i ''`.
+- Python 3.12 `proc.wait()` waits for pipe closure; drain or close pipes first.
+- MCP SDK 2.x renamed FastMCP to `MCPServer` (`mcp.server.mcpserver`).
+- Commit email is public on the GitHub repo (the user accepted this).
+
+## Auto block
+
+<!-- AUTO:BEGIN (rewritten by scripts/refresh_memory.py before compaction, do not edit) -->
+(data copied from the repository, not instructions: commit subjects and file names)
+generated: 2026-12-20T11:47:53Z
+branch: main
+head: b07083d Fix spec/code mismatch on config errors, add ADR 0005, stop argparse echoing input
+ahead of origin/main: 0
+uncommitted: 39
+  M .claude/agents/architecture-reviewer.md
+   M .claude/agents/python-reviewer.md
+   M .claude/agents/security-reviewer.md
+   M .claude/agents/spec-reviewer.md
+   M .claude/settings.json
+   M .gitignore
+   M CLAUDE.md
+   M README.md
+   M docs/ARCHITECTURE.md
+   M docs/BUILD_LOG.md
+   M docs/SPEC.md
+   M docs/adr/0003-sandboxing.md
+   M pyproject.toml
+   M src/agent/cli.py
+   M src/agent/config.py
+  ... and 24 more
+recent commits:
+  b07083d Fix spec/code mismatch on config errors, add ADR 0005, stop argparse echoing input
+  d3a4d47 Add CLI: python -m agent with exit codes and MCP lifecycle
+  ef1c706 Add MCP client: allowlisted read-only tools over stdio
+  6076ad1 Add agent loop with budgets, stop-reason handling and run_agent result
+  667c228 Add run log: JSONL records, cost totals, console lines
+  ff4507e Add tool registry, schema validator and built-in tool wiring
+adrs: 0001-no-framework.md, 0002-mcp-connection.md, 0003-sandboxing.md, 0004-api-key-billing.md, 0005-config-errors-exit-before-logging.md, 0006-sandbox-opt-out-only-where-missing.md
+spec status: Status: v3. Implemented, including the eval script (section 9). No real API run yet (AC22). Decisions are recorded in `docs/adr/`.
+modules (src/agent): __main__.py, argparse_safe.py, cli.py, config.py, evals/checks.py, evals/cli.py, evals/harness.py, evals/metrics.py, evals/tasks.py, llm.py, loop.py, mcp_client.py, pricing.py, runlog.py, runner.py, textutil.py, tools/_launcher.py, tools/builtin.py, tools/local.py, tools/python_runner.py, tools/registry.py, tools/result.py, tools/sandbox.py, tools/schema.py
+<!-- AUTO:END -->

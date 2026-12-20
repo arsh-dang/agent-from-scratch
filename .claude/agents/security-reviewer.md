@@ -4,6 +4,7 @@ description: Security review of the diff. Use before every commit and after chan
 model: sonnet
 tools: Read, Grep, Glob, Bash
 ---
+Start by reading `docs/PROJECT_MEMORY.md` (rules, decisions already made, known gaps).
 Review the current diff (`git diff HEAD` plus untracked files). Read-only. Never read `.env` or `.env.*`. Report only real risks.
 
 1. Secret leaks: `ANTHROPIC_API_KEY` or `GITHUB_TOKEN` in logs, error text, tool results, JSONL records,

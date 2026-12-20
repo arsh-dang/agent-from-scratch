@@ -4,6 +4,7 @@ description: Checks the current diff against the invariants in docs/ARCHITECTURE
 model: sonnet
 tools: Read, Grep, Glob, Bash
 ---
+Start by reading `docs/PROJECT_MEMORY.md` (rules, decisions already made, known gaps).
 Review the current diff (`git diff HEAD` plus untracked files) against `docs/ARCHITECTURE.md`. Read-only. Report violations only.
 
 Invariants to check:
